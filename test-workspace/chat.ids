@@ -5,7 +5,7 @@ error Rejected {
     reason: string
 }
 
-@framing = "jsonrpc"
+@envelope = "jsonrpc@1"
 protocol Chat {
     /// Request/response with a raised error.
     function send(text: string) -> Message ! Rejected;

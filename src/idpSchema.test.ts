@@ -68,9 +68,12 @@ test('every field core describes has a one-line summary and a description', () =
 
 test('the root keys include what the schema had missed (#31)', () => {
   const root = keys(IDP_ROOT_FIELDS);
-  for (const key of ['specification_version', 'id', 'handshake', 'settings', 'unverified', 'encodings']) {
+  for (const key of ['specification_version', 'id', 'wire', 'settings', 'unverified']) {
     assert.ok(root.includes(key), `${key} in ${root.join(', ')}`);
   }
+  // Everything wire-related is under `wire` (core#341).
+  assert.deepEqual(keys(fieldsAt(['wire'])), ['format', 'envelope', 'handshake', 'declares']);
+  for (const old of ['handshake', 'encodings']) assert.ok(!root.includes(old), `${old} isn't a root key`);
 });
 
 test('specification_version is the edition, not a schema format version', () => {
@@ -80,28 +83,26 @@ test('specification_version is the edition, not a schema format version', () => 
   assert.doesNotMatch(field.description, /schema format version/);
 });
 
-test('wire lists the formats and framings core declares, with their defaults', () => {
+test('wire lists the formats and envelopes core declares, with their defaults', () => {
   const wire = Object.fromEntries(fieldsAt(['wire']).map((f) => [f.key, f.value]));
   const format = wire.format;
-  const framing = wire.framing;
+  const envelope = wire.envelope;
   assert.equal(format.kind, 'choice');
-  assert.equal(framing.kind, 'choice');
-  if (format.kind === 'choice' && framing.kind === 'choice') {
-    assert.equal(format.default, 'packed@1');
+  assert.equal(envelope.kind, 'choice');
+  if (format.kind === 'choice' && envelope.kind === 'choice') {
+    assert.equal(format.default, 'comline.packed@1');
     assert.ok(format.values.includes('json@1') && format.values.includes('msgpack@1'));
-    assert.equal(framing.default, 'datagram@3');
-    assert.ok(framing.values.includes('datagram@2'));
+    assert.equal(envelope.default, 'comline.call@3');
+    assert.ok(envelope.values.includes('comline.call@2') && envelope.values.includes('jsonrpc@1'));
   }
-  const text = IDP_ROOT_FIELDS.find((f) => f.key === 'wire')?.description ?? '';
-  assert.doesNotMatch(text, /framing = "datagram@2"/);
 });
 
-test('handshake is a name or a dictionary of comline@2 parameters, default first', () => {
-  const handshake = IDP_ROOT_FIELDS.find((f) => f.key === 'handshake');
+test('wire.handshake is a name or a dictionary of comline.handshake@2 parameters, default first', () => {
+  const handshake = fieldsAt(['wire']).find((f) => f.key === 'handshake');
   assert.ok(handshake);
   assert.equal(handshake.value.kind, 'oneOf');
 
-  const fields = fieldsAt(['handshake']);
+  const fields = fieldsAt(['wire', 'handshake']);
   assert.deepEqual(keys(fields), ['name', 'scope', 'newer_consumer', 'same_version_differs', 'exchange']);
   const values = (key: string): string[] | undefined => {
     const value = fields.find((f) => f.key === key)?.value;
@@ -131,9 +132,9 @@ test('code_generation.languages is the CLI registry, not core’s entries', () =
 
 test('the walk follows a name or a dictionary, and a map’s entry names', () => {
   assert.deepEqual(keys(fieldsAt(['publish_registries', 'mine'])), ['uri']);
-  // `encodings = { "com.acme.x@1" = { map = { rust = { | } } } }`
-  assert.deepEqual(keys(fieldsAt(['encodings', '', 'map', ''])), ['type', 'package', 'version']);
-  assert.deepEqual(keys(fieldsAt(['encodings', ''])), ['kind', 'profile', 'map']);
+  // `wire = { declares = { "com.acme.x@1" = { map = { rust = { | } } } } }`
+  assert.deepEqual(keys(fieldsAt(['wire', 'declares', '', 'map', ''])), ['type', 'package', 'version']);
+  assert.deepEqual(keys(fieldsAt(['wire', 'declares', ''])), ['kind', 'profile', 'map']);
   // Inside `settings` the language server answers, and the schema says nothing.
   assert.deepEqual(fieldsAt(['settings']), []);
   assert.equal(resolveSchemaAtPath(['nonsense']), undefined);
@@ -142,7 +143,7 @@ test('the walk follows a name or a dictionary, and a map’s entry names', () =>
 });
 
 test('the cursor’s path is found in text', () => {
-  assert.deepEqual(pathAtBar('handshake = { name = "comline@2" | }'), ['handshake']);
+  assert.deepEqual(pathAtBar('wire = { handshake = { name = "comline.handshake@2" | } }'), ['wire', 'handshake']);
   assert.deepEqual(pathAtBar('dependencies = { a = { | } }'), ['dependencies', 'a']);
   assert.deepEqual(pathAtBar('/* wire = { */ id = "x"\nwire = { | }'), ['wire']);
   assert.deepEqual(pathAtBar('id = "{" |'), []);
