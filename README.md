@@ -29,7 +29,7 @@ This extension provides rich language support for Comline through integration wi
 - Code folding for struct/enum/protocol blocks
 - `comline.toml` highlighting, and diagnostics, completion, hover and quick
   fixes from the Comline language server, which reads the file against the
-  package next to it: the languages `config.idp` declares, the encodings in
+  package next to it: the languages `config.idp` declares, the wire entries in
   view, and the versions its generators handle. Other TOML extensions such as
   Even Better TOML attach to the `toml` language, so they leave `comline.toml`
   (its own `comline-toml` language) alone

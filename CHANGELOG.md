@@ -6,12 +6,13 @@ All notable changes to the "comline-vscode" extension will be documented in this
 
 ### Added
 - `.idp` completion and hover know every key core reads (#31). Missing before:
-  `id`, `handshake` (the name, and the dictionary form with `comline@2`'s
-  `scope`, `newer_consumer`, `same_version_differs` and `exchange`, each with its
-  values and its default first), `settings`, `unverified`, `encodings` (with
-  `kind`, `profile` and the per-language `map`) and a dependency's
-  `accept_unverified`. `wire` lists the formats and framings core declares and
-  names `datagram@3` as the default framing, and `specification_version` is
+  `id`, `wire.handshake` (the name, and the dictionary form with
+  `comline.handshake@2`'s `scope`, `newer_consumer`, `same_version_differs` and
+  `exchange`, each with its values and its default first), `settings`,
+  `unverified`, `wire.declares` (with `kind`, `profile` and the per-language
+  `map`) and a dependency's `accept_unverified`. `wire` lists the formats and
+  envelopes core declares and names `comline.call@3` as the default envelope
+  (the envelope rename, core#341), and `specification_version` is
   described as the edition. Completion marks a key a dictionary needs as
   required. Dependency `group` follows core#284.
 - The `.idp` schema is generated, not written: core keeps a table of every key its

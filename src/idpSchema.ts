@@ -30,7 +30,7 @@ export type IdpValueKind =
   | { kind: 'integer'; values?: number[] }
   | { kind: 'string' }
   // A string from a closed set; `default` is what applies where it's left out,
-  // `namespaced` whether a name declared under `encodings` is allowed too.
+  // `namespaced` whether a name declared under `wire.declares` is allowed too.
   | { kind: 'choice'; values: string[]; default?: string; namespaced?: boolean }
   | { kind: 'list'; item: IdpValueKind }
   | { kind: 'dictionary'; fields: IdpFieldSchema[] }
