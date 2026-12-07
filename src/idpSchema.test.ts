@@ -150,9 +150,10 @@ test('the cursor’s path is found in text', () => {
 });
 
 test('hover finds a key by the block it is in', () => {
-  assert.equal(resolveFieldByPathAndWord(['handshake'], 'exchange')?.key, 'exchange');
-  assert.equal(resolveFieldByPathAndWord([], 'handshake')?.key, 'handshake');
-  assert.equal(resolveFieldByPathAndWord(['handshake'], 'nope'), undefined);
+  assert.equal(resolveFieldByPathAndWord(['wire', 'handshake'], 'exchange')?.key, 'exchange');
+  assert.equal(resolveFieldByPathAndWord(['wire'], 'handshake')?.key, 'handshake');
+  assert.equal(resolveFieldByPathAndWord([], 'handshake'), undefined);
+  assert.equal(resolveFieldByPathAndWord(['wire', 'handshake'], 'nope'), undefined);
 });
 
 test('labels show a choice’s values and an either-or', () => {
