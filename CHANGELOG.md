@@ -68,6 +68,9 @@ All notable changes to the "comline-vscode" extension will be documented in this
   apart; `{{` and `}}` as escapes.
 
 ### Changed
+- Generate runs `comline generation clean` before `comline generation`, so files
+  of a renamed or removed namespace, target or layout don't stay behind. It
+  stops at the clean if that fails.
 - Inside a Flatpak, `path` mode runs the program on the host through
   `flatpak-spawn --host`, since the sandbox's `PATH` is not the host's. The
   CLI's default mode is `path`, so Build/Check/Generate/Clean find a `comline`
@@ -101,6 +104,10 @@ All notable changes to the "comline-vscode" extension will be documented in this
   existing naming-convention warnings do not).
 
 ### Fixed
+- The package status bar item and its menu follow changes to the packages: a
+  `congregation` renamed in `config.idp`, a package directory renamed or moved,
+  and the package of the file being edited. The menu, the package picker and
+  the CLI commands look for packages again before they run.
 - The extension is bundled (esbuild) into one file, `dist/extension.js`, and the
   `.vsix` no longer carries `node_modules`. `vsce` had been copying the
   top-level `node_modules/<name>` of each dependency, which is whichever copy

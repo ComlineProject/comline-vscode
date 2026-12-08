@@ -10,6 +10,7 @@ import {
   commands,
   tasks,
   Task,
+  TaskExecution,
   TaskScope,
   ProcessExecution,
   TaskRevealKind,
@@ -148,8 +149,14 @@ export async function activate(context: ExtensionContext): Promise<void> {
   const configWatcher = workspace.createFileSystemWatcher('**/config.idp');
   configWatcher.onDidCreate(() => void refreshPackageRoots());
   configWatcher.onDidDelete(() => void refreshPackageRoots());
+  // The label is the `congregation` name, read fresh on each update.
+  configWatcher.onDidChange(() => updatePackageStatusBarItem());
   context.subscriptions.push(configWatcher);
   context.subscriptions.push(workspace.onDidChangeWorkspaceFolders(() => void refreshPackageRoots()));
+  // Renaming or moving a package's directory reports the directory only,
+  // which `**/config.idp` doesn't match.
+  context.subscriptions.push(workspace.onDidRenameFiles(() => void refreshPackageRoots()));
+  context.subscriptions.push(window.onDidChangeActiveTextEditor(() => updatePackageStatusBarItem()));
   void refreshPackageRoots();
 
   // Whether a declared target is handled - unknown language, below the
@@ -172,13 +179,13 @@ export async function activate(context: ExtensionContext): Promise<void> {
     // The CLI commands don't depend on the language server: they're
     // registered before it is looked up, so a server that isn't found leaves
     // them working.
-    commands.registerCommand('comline.build', () => runCliCommand(['build'])),
-    commands.registerCommand('comline.check', () => runCliCommand(['check'])),
+    commands.registerCommand('comline.build', () => runCliCommand(BUILD)),
+    commands.registerCommand('comline.check', () => runCliCommand(CHECK)),
     // `comline generation` and `comline generation clean` (cli#153 renamed
     // `generate`/`clean`); the command ids stay `comline.generate`/`.clean`
     // so keybindings and tasks that use them keep working.
-    commands.registerCommand('comline.generate', () => runCliCommand(['generation'])),
-    commands.registerCommand('comline.clean', () => runCliCommand(['generation', 'clean'])),
+    commands.registerCommand('comline.generate', () => runCliCommand(GENERATE)),
+    commands.registerCommand('comline.clean', () => runCliCommand(CLEAN)),
     commands.registerCommand('comline.selectPackage', () => selectPackageRoot()),
     commands.registerCommand('comline.packageStatusBarMenu', () => showPackageStatusBarMenu()),
     // No client-side formatting provider for `.idp` is registered here —
@@ -563,16 +570,30 @@ async function showPackageQuickPick(
 // shortcut hint for an entry present here.
 const COMMAND_KEYBINDING_LABELS: Record<string, string> = {};
 
-const CLI_ACTIONS: { subcommand: string[]; label: string }[] = [
-  { subcommand: ['build'], label: 'Build' },
-  { subcommand: ['check'], label: 'Check' },
-  { subcommand: ['generation'], label: 'Generate' },
-  { subcommand: ['generation', 'clean'], label: 'Clean' },
+/** A CLI action: the subcommands it runs in order, each only if the one
+ * before it succeeded. */
+interface CliAction {
+  label: string;
+  steps: string[][];
+}
+
+const BUILD: CliAction = { label: 'build', steps: [['build']] };
+const CHECK: CliAction = { label: 'check', steps: [['check']] };
+// Cleans first: `comline generation` only writes, so files of a renamed or
+// removed namespace, target or layout would otherwise stay behind.
+const GENERATE: CliAction = { label: 'generation', steps: [['generation', 'clean'], ['generation']] };
+const CLEAN: CliAction = { label: 'generation clean', steps: [['generation', 'clean']] };
+
+const CLI_ACTIONS: { action: CliAction; label: string }[] = [
+  { action: BUILD, label: 'Build' },
+  { action: CHECK, label: 'Check' },
+  { action: GENERATE, label: 'Generate' },
+  { action: CLEAN, label: 'Clean' },
 ];
 
 interface StatusBarMenuItem extends QuickPickItem {
   action?: 'switch' | 'run';
-  subcommand?: string[];
+  cliAction?: CliAction;
   root?: string;
 }
 
@@ -585,8 +606,8 @@ function buildStatusBarMenuItems(roots: string[]): StatusBarMenuItem[] {
 
   for (const root of roots) {
     items.push({ label: packageLabel(root), kind: QuickPickItemKind.Separator });
-    for (const { subcommand, label } of CLI_ACTIONS) {
-      items.push({ label, action: 'run', subcommand, root });
+    for (const { action, label } of CLI_ACTIONS) {
+      items.push({ label, action: 'run', cliAction: action, root });
     }
   }
 
@@ -608,6 +629,7 @@ function buildStatusBarMenuItems(roots: string[]): StatusBarMenuItem[] {
  * Active Package" skips straight to the picker instead, since its title
  * already says what it does. */
 async function showPackageStatusBarMenu(): Promise<void> {
+  await refreshPackageRoots();
   const picked = await window.showQuickPick(buildStatusBarMenuItems(discoveredPackageRoots), {
     title: 'Comline',
   });
@@ -616,13 +638,14 @@ async function showPackageStatusBarMenu(): Promise<void> {
   }
   if (picked.action === 'switch') {
     await selectPackageRoot();
-  } else if (picked.action === 'run' && picked.subcommand && picked.root) {
-    await runCliCommand(picked.subcommand, [], picked.root);
+  } else if (picked.action === 'run' && picked.cliAction && picked.root) {
+    await runCliCommand(picked.cliAction, picked.root);
   }
 }
 
 /** Always force-opens the picker, bypassing the persisted/active-file shortcuts. */
 async function selectPackageRoot(): Promise<void> {
+  await refreshPackageRoots();
   if (discoveredPackageRoots.length < 2) {
     window.showInformationMessage(
       discoveredPackageRoots.length === 0
@@ -644,6 +667,7 @@ async function selectPackageRoot(): Promise<void> {
  * selection — the active-file default below is deliberately per-invocation
  * only, so opening a file never silently and permanently pins a package. */
 async function resolvePackageRoot(): Promise<string | undefined> {
+  await refreshPackageRoots();
   const roots = discoveredPackageRoots;
 
   if (roots.length === 0) {
@@ -694,11 +718,7 @@ async function resolveProgram(tool: Tool, context?: ExtensionContext): Promise<P
 /** `rootOverride` runs against a specific package without touching the
  * persisted active-package selection — used by the status bar menu's
  * per-package actions. Omit it to resolve the active package normally. */
-async function runCliCommand(
-  subcommand: string[],
-  extraArgs: string[] = [],
-  rootOverride?: string
-): Promise<void> {
+async function runCliCommand(action: CliAction, rootOverride?: string): Promise<void> {
   if (!workspace.workspaceFolders?.length) {
     window.showErrorMessage('Comline: no workspace folder open.');
     return;
@@ -721,9 +741,29 @@ async function runCliCommand(
     return;
   }
 
+  for (const subcommand of action.steps) {
+    const name = subcommand.join(' ');
+    const exitCode = await runCliTask(plan, packageRoot, subcommand);
+    if (exitCode !== 0) {
+      window.showErrorMessage(
+        `Comline: ${name} failed (exit ${exitCode}). See the terminal for details.`
+      );
+      return;
+    }
+  }
+  window.showInformationMessage(`Comline: ${action.label} succeeded.`);
+}
+
+/** Runs one CLI subcommand as a task in the shared terminal panel and
+ * resolves with its exit code once it ends. */
+async function runCliTask(
+  plan: Exclude<Plan, { kind: 'error' }>,
+  packageRoot: string,
+  subcommand: string[]
+): Promise<number | undefined> {
   const name = subcommand.join(' ');
   // eslint-disable-next-line @typescript-eslint/naming-convention
-  const launch = launchFor(plan, ['--path', packageRoot, ...subcommand, ...extraArgs], { CLICOLOR_FORCE: '1' }, process.env);
+  const launch = launchFor(plan, ['--path', packageRoot, ...subcommand], { CLICOLOR_FORCE: '1' }, process.env);
   const task = new Task(
     { type: 'comline', subcommand: name },
     TaskScope.Workspace,
@@ -736,19 +776,26 @@ async function runCliCommand(
     panel: TaskPanelKind.Shared,
   };
 
-  const execution = await tasks.executeTask(task);
-  const disposable = tasks.onDidEndTaskProcess((e) => {
-    if (e.execution !== execution) {
-      return;
-    }
-    disposable.dispose();
-    if (e.exitCode === 0) {
-      window.showInformationMessage(`Comline: ${name} succeeded.`);
-    } else {
-      window.showErrorMessage(
-        `Comline: ${name} failed (exit ${e.exitCode}). See the terminal for details.`
-      );
-    }
+  // Subscribed before the task starts, so a fast exit isn't missed.
+  let execution: TaskExecution | undefined;
+  const ended: { execution: TaskExecution; exitCode: number | undefined }[] = [];
+  return new Promise((resolve) => {
+    const disposable = tasks.onDidEndTaskProcess((e) => {
+      if (execution === undefined) {
+        ended.push(e);
+      } else if (e.execution === execution) {
+        disposable.dispose();
+        resolve(e.exitCode);
+      }
+    });
+    void tasks.executeTask(task).then((started) => {
+      execution = started;
+      const early = ended.find((e) => e.execution === started);
+      if (early) {
+        disposable.dispose();
+        resolve(early.exitCode);
+      }
+    });
   });
 }
 

@@ -40,7 +40,7 @@ opens a menu to run the [comline CLI](https://github.com/ComlineProject/cli)
 against the current workspace, with a toast reporting success or failure:
 - **Build** — compile and freeze a new version
 - **Check** — validate without writing anything
-- **Generate** — write generated code for every configured target (`comline generation`)
+- **Generate** — clean, then write generated code for every configured target (`comline generation clean`, then `comline generation`), so nothing stale is left behind
 - **Clean** — remove generated code (`comline generation clean`)
 
 Each is also available from the Command Palette as `Comline: Build` /
