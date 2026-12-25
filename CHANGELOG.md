@@ -104,6 +104,9 @@ All notable changes to the "comline-vscode" extension will be documented in this
   existing naming-convention warnings do not).
 
 ### Fixed
+- **Comline: Build** and **Comline: Check** work again: they run `comline package
+  build` and `comline package check`. The CLI moved both commands under
+  `package` (cli#205), so the old ones failed as unknown.
 - The package status bar item and its menu follow changes to the packages: a
   `congregation` renamed in `config.idp`, a package directory renamed or moved,
   and the package of the file being edited. The menu, the package picker and

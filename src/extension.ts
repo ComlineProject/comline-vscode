@@ -162,7 +162,7 @@ export async function activate(context: ExtensionContext): Promise<void> {
   // Whether a declared target is handled - unknown language, below the
   // generator's floor or a dependency's, past what it verified - is the
   // language server's diagnostics and hover: it resolves through the same
-  // registry `comline build` does.
+  // registry `comline package build` does.
   void ensureTargetsLoaded();
   cliVersionPromise = loadCliStatus();
 
@@ -577,8 +577,8 @@ interface CliAction {
   steps: string[][];
 }
 
-const BUILD: CliAction = { label: 'build', steps: [['build']] };
-const CHECK: CliAction = { label: 'check', steps: [['check']] };
+const BUILD: CliAction = { label: 'build', steps: [['package', 'build']] };
+const CHECK: CliAction = { label: 'check', steps: [['package', 'check']] };
 // Cleans first: `comline generation` only writes, so files of a renamed or
 // removed namespace, target or layout would otherwise stay behind.
 const GENERATE: CliAction = { label: 'generation', steps: [['generation', 'clean'], ['generation']] };
@@ -822,7 +822,7 @@ class LanguagesCompletionProvider {
         const item = new CompletionItem(label, CompletionItemKind.EnumMember);
         item.insertText = label; // the whole opaque token — the grammar never splits it
         item.range = range;
-        item.detail = t.versions || 'comline generate target';
+        item.detail = t.versions || 'comline generation target';
         item.documentation = new MarkdownString(
           'Registered with the configured `comline` CLI. The version is a minimum: any later ' +
             'one the generator handles works too. Write `{}` for the value — no options here; ' +
