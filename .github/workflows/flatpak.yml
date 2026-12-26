@@ -6,7 +6,8 @@ name: Flatpak
 # language server and the CLI on the host through a real `flatpak-spawn --host`.
 # scripts/flatpak-e2e.cjs lists the scenarios; each one fails the job.
 #
-#   1. bundled      the static comline-lsp runs in the sandbox, answers initialize
+#   1. bundled      the static comline-lsp runs in the sandbox, answers initialize,
+#                   and sees the generator the CLI installed on the host
 #   2. host         comline-lsp runs on the host (found by name; by a path in the
 #                   host-only /usr; by a path in the home directory): initialize
 #                   works, RUST_LOG=debug reaches it, a clean stop ends it, and
@@ -78,8 +79,10 @@ defaults:
 
 env:
   # ComlineProject/cli, main when this was written. Bump with the CLI's
-  # command set (it has to have `generation`, cli#153).
-  CLI_REV: e79092a3cfec9f2b3d02a45189f51e6a90fb8071
+  # command set (it has to have `component add`, cli#239).
+  CLI_REV: 6159cda40a0bafec0bcf0d73987ac1d018e78d47
+  # comline-rust's release `generator-v<this>`, which the CLI installs.
+  RUST_GENERATOR: "0.1.0"
   APP_ID: com.vscodium.codium
 
 jobs:
@@ -142,12 +145,8 @@ jobs:
         with:
           key: x86_64-unknown-linux-musl
 
-      # Rust only: the TypeScript generator and wasmtime are not under test.
       - name: Build
-        run: >
-          cargo build --release --locked
-          --target x86_64-unknown-linux-musl
-          --no-default-features --features gen-rust
+        run: cargo build --release --locked --target x86_64-unknown-linux-musl
 
       - name: Static, and it runs
         run: |
@@ -156,7 +155,7 @@ jobs:
             echo "::error::comline is dynamically linked"
             exit 1
           fi
-          "$bin" targets
+          "$bin" --version
           sha256sum "$bin"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -304,8 +303,11 @@ jobs:
           # The CLI: on the host session's PATH, as ~/.local/bin is for a user.
           mkdir -p "$HOME/.local/bin"
           install -m 755 "$RUNNER_TEMP/cli/comline" "$HOME/.local/bin/comline"
+          # The generator, on the host as a user installs it (no generator is
+          # built into the CLI).
+          "$HOME/.local/bin/comline" component add comline/rust --version "$RUST_GENERATOR"
           # A package to generate code from, made by the CLI itself.
-          (cd "$HOME/e2e" && "$HOME/.local/bin/comline" new tinypkg && ls -R tinypkg)
+          (cd "$HOME/e2e" && "$HOME/.local/bin/comline" package new tinypkg && ls -R tinypkg)
           # What the test reads.
           cat > "$HOME/e2e/config.json" <<EOF
           {

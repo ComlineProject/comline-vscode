@@ -26,6 +26,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { spawn, execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { pathToFileURL } = require('node:url');
 
 const execFileAsync = promisify(execFile);
 const config = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
@@ -151,6 +152,17 @@ function startServer(launch, options = {}) {
       send({ method: 'initialized', params: {} });
       return result;
     },
+    /** Opens a file, as the editor does: the messages of its diagnostics. */
+    async diagnose(file, languageId) {
+      const uri = pathToFileURL(file).href;
+      const published = waitFor(
+        `diagnostics of ${file}`,
+        (m) => m.method === 'textDocument/publishDiagnostics' && m.params.uri === uri
+      );
+      const text = fs.readFileSync(file, 'utf8');
+      send({ method: 'textDocument/didOpen', params: { textDocument: { uri, languageId, version: 1, text } } });
+      return (await published).params.diagnostics.map((d) => d.message);
+    },
     /** `shutdown`, `exit`, and the pipe closed, as an editor stops a server. */
     async stop() {
       const response = waitFor('shutdown response', (m) => m.id === 2);
@@ -226,6 +238,29 @@ scenario('1. bundled: the static comline-lsp runs in the sandbox and answers ini
   } finally {
     server.child.kill('SIGKILL');
   }
+});
+
+scenario('1b. bundled: it sees the generator the CLI installed on the host', async () => {
+  const manifest = path.join(config.package, 'config.idp');
+  const plan = { kind: 'direct', command: config.bundledLsp };
+  const launch = r.launchFor(plan, [], {}, process.env);
+  const missing = /the Rust generator isn't installed/;
+  const messages = async (env) => {
+    const server = startServer({ ...launch, env });
+    try {
+      await server.initialize();
+      const found = await server.diagnose(manifest, 'comline-package');
+      await server.stop();
+      return found.join('\n');
+    } finally {
+      server.child.kill('SIGKILL');
+    }
+  };
+  assert.doesNotMatch(await messages(launch.env), missing);
+  // The control: on its own the sandbox's data directory is the app's, where
+  // nothing is installed.
+  const { COMLINE_COMPONENTS: _, ...own } = launch.env;
+  assert.match(await messages(own), missing);
 });
 
 scenario('2a. host, by name: runs on the host, RUST_LOG reaches it, a clean stop ends it', async () => {

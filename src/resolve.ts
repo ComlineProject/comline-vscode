@@ -362,6 +362,19 @@ function definedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   return out;
 }
 
+/** Where the host's installed generators are, for a program running inside a
+ * Flatpak: there the data directory is the app's own, and the CLI installs on
+ * the host (`comline component add`). Flatpak gives the host's as
+ * `HOST_XDG_DATA_HOME` when it isn't the default. Nothing outside a Flatpak, or
+ * when `COMLINE_COMPONENTS` is set already. */
+function hostComponents(env: NodeJS.ProcessEnv): Record<string, string> {
+  if (!env.FLATPAK_ID || env.COMLINE_COMPONENTS) {
+    return {};
+  }
+  const data = env.HOST_XDG_DATA_HOME || (env.HOME ? `${env.HOME}/.local/share` : '');
+  return data ? { COMLINE_COMPONENTS: `${data}/comline/components` } : {};
+}
+
 /** The command line for a plan. `extraEnv` is what the program needs on top
  * of the editor's environment (`RUST_LOG`, `CLICOLOR_FORCE`): set on the
  * process when it runs here, and as `--env=` for the host, which does not get
@@ -375,10 +388,11 @@ export function launchFor(
   options: { watchBus?: boolean } = {}
 ): Launch {
   if (plan.kind === 'direct') {
+    const added = { ...hostComponents(baseEnv), ...extraEnv };
     return {
       command: plan.command,
       args,
-      env: Object.keys(extraEnv).length > 0 ? { ...definedEnv(baseEnv), ...extraEnv } : undefined,
+      env: Object.keys(added).length > 0 ? { ...definedEnv(baseEnv), ...added } : undefined,
     };
   }
   return {

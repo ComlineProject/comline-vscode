@@ -140,7 +140,7 @@ dock can have a different `PATH` than your shell.
 ### Flatpak (VSCodium, VS Code)
 
 The bundled server needs none of this: it is a static build and runs inside the
-sandbox. Read on only to run a different `comline-lsp` (a newer build, say), or
+sandbox, and the extension points it at the generators installed on the host. Read on only to run a different `comline-lsp` (a newer build, say), or
 the `comline` CLI, in the Flatpak builds of VSCodium (`com.vscodium.codium`) or
 VS Code (`com.visualstudio.code`).
 
@@ -216,6 +216,11 @@ default (`comline.cli.mode`: `path`; inside a Flatpak, on the host, see
 
 `"host"` runs it on the host system, as for the server above, with
 `comline.cli.customPath` as the program when set.
+
+Generating needs a generator for each language, which isn't part of the CLI: `comline
+component add comline/rust`, or `comline/typescript`. A language whose generator is
+missing shows a warning in `config.idp` with the command, and Build and Generate stop
+with the same command in the terminal. It clears at the next edit after installing.
 
 Generate runs `comline generation` and Clean runs `comline generation clean`,
 so the CLI has to be a version with those commands (cli#153); older ones had
