@@ -68,6 +68,20 @@ All notable changes to the "comline-vscode" extension will be documented in this
   apart; `{{` and `}}` as escapes.
 
 ### Changed
+- The bundled language server moves from `1489ffd` to `58b60b6`. It has no
+  generators built in, as the CLI no longer does (cli#241): language versions and
+  features are checked by the ones `comline component add` installed, so the
+  editor and `comline package build` agree. A declared language whose generator
+  isn't installed gets a warning with the command to install it. `comline.toml`
+  accepts an installed component as `generator` or `[doc] renderer`, and
+  completes its name.
+- The same move brings about 50 language server changes, onto the core the CLI
+  uses (`cdc2169`). Among them: two crashes while typing are fixed, positions
+  after non-ASCII characters are right, rename and find references cover every
+  use of a name, files are judged as `comline package build` judges them, and
+  `comline.toml` is checked against the package it names.
+- Inside a Flatpak, the bundled server reads the generators installed on the
+  host. The sandbox has a data directory of its own, where nothing is installed.
 - Generate runs `comline generation clean` before `comline generation`, so files
   of a renamed or removed namespace, target or layout don't stay behind. It
   stops at the clean if that fails.

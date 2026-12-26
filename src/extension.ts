@@ -824,7 +824,7 @@ class LanguagesCompletionProvider {
         item.range = range;
         item.detail = t.versions || 'comline generation target';
         item.documentation = new MarkdownString(
-          'Registered with the configured `comline` CLI. The version is a minimum: any later ' +
+          'Its generator is installed (`comline component list`). The version is a minimum: any later ' +
             'one the generator handles works too. Write `{}` for the value — no options here; ' +
             'per-target config lives in `comline.toml`.'
         );

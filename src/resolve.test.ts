@@ -280,6 +280,23 @@ test('a direct launch is the command, with the environment extended only when as
   });
 });
 
+test('a program inside a Flatpak reads the generators installed on the host', () => {
+  const plan = { kind: 'direct' as const, command: '/ext/bin/comline-lsp' };
+  const store = (env: NodeJS.ProcessEnv) => launchFor(plan, [], {}, env).env?.COMLINE_COMPONENTS;
+  const sandbox = {
+    FLATPAK_ID: 'com.vscodium.codium',
+    HOME: '/home/me',
+    XDG_DATA_HOME: '/home/me/.var/app/com.vscodium.codium/data',
+  };
+  assert.equal(store(sandbox), '/home/me/.local/share/comline/components');
+  assert.equal(store({ ...sandbox, HOST_XDG_DATA_HOME: '/data' }), '/data/comline/components');
+  // The rest of the environment is still there.
+  assert.equal(launchFor(plan, [], {}, sandbox).env?.HOME, '/home/me');
+  // Set by the user: left alone. Outside a Flatpak: the default is right.
+  assert.equal(launchFor(plan, [], {}, { ...sandbox, COMLINE_COMPONENTS: '/mine' }).env, undefined);
+  assert.equal(launchFor(plan, [], {}, { HOME: '/home/me' }).env, undefined);
+});
+
 test('a host launch for the server: stdio stays piped, RUST_LOG goes through --env', () => {
   const plan = { kind: 'host' as const, spawn: '/usr/bin/flatpak-spawn', program: 'comline-lsp' };
   assert.deepEqual(launchFor(plan, [], { RUST_LOG: 'debug' }, { PATH: '/app/bin' }, { watchBus: true }), {
