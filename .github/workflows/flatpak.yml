@@ -79,8 +79,8 @@ defaults:
 
 env:
   # ComlineProject/cli, main when this was written. Bump with the CLI's
-  # command set (it has to have `component add`, cli#239).
-  CLI_REV: 6159cda40a0bafec0bcf0d73987ac1d018e78d47
+  # command set (it has to have `component link`, cli#245).
+  CLI_REV: 7416a82fb57acd3ff4c9b4ded10a4990e469f5e0
   # comline-rust's release `generator-v<this>`, which the CLI installs.
   RUST_GENERATOR: "0.1.0"
   APP_ID: com.vscodium.codium
@@ -308,6 +308,13 @@ jobs:
           "$HOME/.local/bin/comline" component add comline/rust --version "$RUST_GENERATOR"
           # A package to generate code from, made by the CLI itself.
           (cd "$HOME/e2e" && "$HOME/.local/bin/comline" package new tinypkg && ls -R tinypkg)
+          # A package that uses a generator the user linked: the same one, under
+          # a name of its own.
+          (cd "$HOME/e2e" && "$HOME/.local/bin/comline" package new linkedpkg)
+          wasm=("$HOME"/.local/share/comline/components/*/component.wasm)
+          "$HOME/.local/bin/comline" component link "${wasm[0]}" --name e2e/rust
+          printf '[[generate.target]]\nlanguage = "rust"\ngenerator = { name = "e2e/rust" }\n' \
+            > "$HOME/e2e/linkedpkg/comline.toml"
           # What the test reads.
           cat > "$HOME/e2e/config.json" <<EOF
           {
@@ -316,6 +323,7 @@ jobs:
             "hostLspUsr": "/usr/local/bin/comline-lsp",
             "hostLspHome": "$HOME/e2e/hostonly/comline-lsp",
             "package": "$HOME/e2e/tinypkg",
+            "linkedPackage": "$HOME/e2e/linkedpkg",
             "appId": "$APP_ID"
           }
           EOF

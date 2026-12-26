@@ -68,6 +68,10 @@ All notable changes to the "comline-vscode" extension will be documented in this
   apart; `{{` and `}}` as escapes.
 
 ### Changed
+- The bundled language server moves on to `8586b65`. A generator or documentation
+  renderer that `comline.toml` uses, and that you haven't trusted yet, has a warning
+  with the command that trusts it. Inside a Flatpak, the server reads what you trust
+  on the host, as it does the installed generators.
 - The bundled language server moves from `1489ffd` to `58b60b6`. It has no
   generators built in, as the CLI no longer does (cli#241): language versions and
   features are checked by the ones `comline component add` installed, so the

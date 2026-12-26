@@ -362,17 +362,28 @@ function definedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
   return out;
 }
 
-/** Where the host's installed generators are, for a program running inside a
- * Flatpak: there the data directory is the app's own, and the CLI installs on
- * the host (`comline component add`). Flatpak gives the host's as
- * `HOST_XDG_DATA_HOME` when it isn't the default. Nothing outside a Flatpak, or
- * when `COMLINE_COMPONENTS` is set already. */
-function hostComponents(env: NodeJS.ProcessEnv): Record<string, string> {
-  if (!env.FLATPAK_ID || env.COMLINE_COMPONENTS) {
+/** Where the host's installed generators are, and the record of the ones the
+ * user trusts, for a program running inside a Flatpak: there the data and
+ * configuration directories are the app's own, and the CLI runs on the host
+ * (`comline component add`, `comline component trust`). Flatpak gives the host's
+ * as `HOST_XDG_DATA_HOME` and `HOST_XDG_CONFIG_HOME` when they aren't the
+ * defaults. Nothing outside a Flatpak, and a variable that is set already
+ * stays. */
+function hostComline(env: NodeJS.ProcessEnv): Record<string, string> {
+  if (!env.FLATPAK_ID) {
     return {};
   }
-  const data = env.HOST_XDG_DATA_HOME || (env.HOME ? `${env.HOME}/.local/share` : '');
-  return data ? { COMLINE_COMPONENTS: `${data}/comline/components` } : {};
+  const inHome = (dir: string) => (env.HOME ? `${env.HOME}/${dir}` : '');
+  const data = env.HOST_XDG_DATA_HOME || inHome('.local/share');
+  const config = env.HOST_XDG_CONFIG_HOME || inHome('.config');
+  const found: Record<string, string> = {};
+  if (data && !env.COMLINE_COMPONENTS) {
+    found.COMLINE_COMPONENTS = `${data}/comline/components`;
+  }
+  if (config && !env.COMLINE_TRUST) {
+    found.COMLINE_TRUST = `${config}/comline/trust.json`;
+  }
+  return found;
 }
 
 /** The command line for a plan. `extraEnv` is what the program needs on top
@@ -388,7 +399,7 @@ export function launchFor(
   options: { watchBus?: boolean } = {}
 ): Launch {
   if (plan.kind === 'direct') {
-    const added = { ...hostComponents(baseEnv), ...extraEnv };
+    const added = { ...hostComline(baseEnv), ...extraEnv };
     return {
       command: plan.command,
       args,
