@@ -293,8 +293,23 @@ test('a program inside a Flatpak reads the generators installed on the host', ()
   // The rest of the environment is still there.
   assert.equal(launchFor(plan, [], {}, sandbox).env?.HOME, '/home/me');
   // Set by the user: left alone. Outside a Flatpak: the default is right.
-  assert.equal(launchFor(plan, [], {}, { ...sandbox, COMLINE_COMPONENTS: '/mine' }).env, undefined);
+  assert.equal(store({ ...sandbox, COMLINE_COMPONENTS: '/mine' }), '/mine');
   assert.equal(launchFor(plan, [], {}, { HOME: '/home/me' }).env, undefined);
+});
+
+test('a program inside a Flatpak reads what the user trusts on the host', () => {
+  const plan = { kind: 'direct' as const, command: '/ext/bin/comline-lsp' };
+  const trust = (env: NodeJS.ProcessEnv) => launchFor(plan, [], {}, env).env?.COMLINE_TRUST;
+  const sandbox = {
+    FLATPAK_ID: 'com.vscodium.codium',
+    HOME: '/home/me',
+    XDG_CONFIG_HOME: '/home/me/.var/app/com.vscodium.codium/config',
+  };
+  assert.equal(trust(sandbox), '/home/me/.config/comline/trust.json');
+  assert.equal(trust({ ...sandbox, HOST_XDG_CONFIG_HOME: '/conf' }), '/conf/comline/trust.json');
+  assert.equal(trust({ ...sandbox, COMLINE_TRUST: '/mine.json' }), '/mine.json');
+  // One that is set says nothing about the other.
+  assert.equal(trust({ ...sandbox, COMLINE_COMPONENTS: '/mine' }), '/home/me/.config/comline/trust.json');
 });
 
 test('a host launch for the server: stdio stays piped, RUST_LOG goes through --env', () => {

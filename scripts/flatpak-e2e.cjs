@@ -263,6 +263,29 @@ scenario('1b. bundled: it sees the generator the CLI installed on the host', asy
   assert.match(await messages(own), missing);
 });
 
+scenario('1c. bundled: it reads what the user trusts on the host', async () => {
+  // A generator the user linked. Only the trust record says that it was them.
+  const toml = path.join(config.linkedPackage, 'comline.toml');
+  const plan = { kind: 'direct', command: config.bundledLsp };
+  const launch = r.launchFor(plan, [], {}, process.env);
+  const untrusted = /`e2e\/rust` is linked to a build, and not by you/;
+  const messages = async (env) => {
+    const server = startServer({ ...launch, env });
+    try {
+      await server.initialize();
+      const found = await server.diagnose(toml, 'comline-toml');
+      await server.stop();
+      return found.join('\n');
+    } finally {
+      server.child.kill('SIGKILL');
+    }
+  };
+  assert.doesNotMatch(await messages(launch.env), untrusted);
+  // The control: the sandbox's own configuration directory has no record.
+  const { COMLINE_TRUST: _, ...own } = launch.env;
+  assert.match(await messages(own), untrusted);
+});
+
 scenario('2a. host, by name: runs on the host, RUST_LOG reaches it, a clean stop ends it', async () => {
   await waitForNoHostServer('before');
   const { plan, launch, server } = await startAsExtension({ mode: 'host' }, { debug: true });
