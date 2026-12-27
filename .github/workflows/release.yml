@@ -16,8 +16,12 @@ name: Release Extension
 # dev leaves out macOS's two: a macOS runner can take too long to come free, or
 # never come, and one missing build stops the whole release.
 #
-# Only `release` and `prune-dev` write to the repository, and only
-# `publish-openvsx` has the Open VSX token; the last runs for a stable tag
+# Every kind but a tag also measures the packages it made, for the Observatory
+# (https://comlineproject.github.io/observatory/): dev's sizes are committed to
+# the `reports` branch.
+#
+# Only `release`, `prune-dev` and `publish-sizes` write to the repository, and
+# only `publish-openvsx` has the Open VSX token; the last runs for a stable tag
 # push and nothing else.
 
 on:
@@ -316,6 +320,88 @@ jobs:
           name: vsix-${{ matrix.target }}
           path: ${{ env.VSIX }}
           if-no-files-found: error
+
+  # The packages this run made, as a release ships them. All of them or none: a
+  # report without one would read as that target being gone.
+  sizes:
+    name: Sizes
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    needs: [validate, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: vsix-*
+          merge-multiple: true
+          path: dist
+
+      # The packages this run was to make (dev has no macOS ones), under the
+      # Observatory's names for their platforms. One that's missing is an error.
+      - name: Which packages?
+        id: artifacts
+        env:
+          PACKAGES: ${{ needs.validate.outputs.packages }}
+        run: |
+          artifacts=$(jq -r '
+            { "linux-x64": "x86_64-linux", "linux-arm64": "aarch64-linux",
+              "darwin-x64": "x86_64-macos", "darwin-arm64": "aarch64-macos",
+              "win32-x64": "x86_64-windows", "universal": "universal" } as $names
+            | .[] | "vsix@\($names[.] // error("no name for \(.)"))=dist/*-\(.).vsix"' <<<"$PACKAGES")
+          { echo "list<<END"; echo "$artifacts"; echo END; } >> "$GITHUB_OUTPUT"
+
+      - uses: Kinflou/langsframew/.github/actions/report-size@684f609dfd43d8fe8f2ca65153b20304fa4e498d # v0.19.0
+        with:
+          output: reports/vscode.size.json
+          artifacts: ${{ steps.artifacts.outputs.list }}
+
+      - run: cat reports/vscode.size.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-size
+          path: reports/vscode.size.json
+          if-no-files-found: error
+
+  # Dev's only: a manual run on `main` has macOS's packages too, which would come
+  # and go in the series.
+  publish-sizes:
+    name: Publish sizes
+    if: needs.validate.outputs.channel == 'dev'
+    needs: [validate, sizes]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      # The one checkout that keeps its credentials: publish-report pushes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: report-size
+          path: reports
+
+      - uses: Kinflou/langsframew/.github/actions/publish-report@684f609dfd43d8fe8f2ca65153b20304fa4e498d # v0.19.0
+        with:
+          reports: reports/vscode.size.json
+          readme: .github/reports-branch.md
 
   release:
     name: GitHub release
