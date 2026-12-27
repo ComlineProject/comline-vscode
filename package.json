@@ -33,7 +33,8 @@
   ],
   "activationEvents": [
     "workspaceContains:**/config.idp",
-    "workspaceContains:**/comline.toml"
+    "workspaceContains:**/comline.toml",
+    "workspaceContains:**/comline.*.toml"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -60,7 +61,7 @@
       },
       {
         "command": "comline.selectPackage",
-        "title": "Comline: Select Active Package"
+        "title": "Comline: Select Active Package or User Config"
       },
       {
         "command": "comline.refreshLanguageTargets",
@@ -273,7 +274,7 @@
     "bundle:production": "node scripts/bundle.mjs --production --report",
     "watch": "tsc -watch -p ./",
     "pretest": "yarn compile",
-    "test": "node --test out/resolve.test.js out/coreRev.test.js out/idpSchema.test.js",
+    "test": "node --test out/resolve.test.js out/coreRev.test.js out/idpSchema.test.js out/subject.test.js",
     "lint": "eslint src",
     "package": "bash scripts/package.sh",
     "link-binary": "bash scripts/link-binary.sh",
@@ -291,6 +292,7 @@
     "typescript": "^5.0.0"
   },
   "dependencies": {
+    "smol-toml": "^1.9.1",
     "vscode-languageclient": "^9.0.1"
   }
 }

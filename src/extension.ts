@@ -60,6 +60,17 @@ import {
   verifyPlan,
 } from './resolve';
 import { cliDisplayVersion, coreRevMismatch, displayVersion, mismatchMessage, serverCoreRev } from './coreRev';
+import {
+  ActionId,
+  Subject,
+  actionFor,
+  readSubjects,
+  removalLines,
+  subjectArgs,
+  subjectLabel,
+  subjectLabels,
+  subjectOfFile,
+} from './subject';
 
 const execFileAsync = promisify(execFile);
 
@@ -68,11 +79,14 @@ let client: LanguageClient | undefined;
 /** The URL scheme of std's schemas, served by the language server (`comline/stdSource`). */
 const STD_SCHEME = 'comline-std';
 
-const SELECTED_PACKAGE_KEY = 'comline.selectedPackageRoot';
+/** The active selection, a `Subject`'s id. The key is from when only a
+ * package's directory could be one, which is still a package's id. */
+const SELECTED_KEY = 'comline.selectedPackageRoot';
 
 let extensionContext: ExtensionContext;
 let packageStatusBarItem: StatusBarItem;
-let discoveredPackageRoots: string[] = [];
+/** The workspace's packages and user configurations (`subject.ts`). */
+let subjects: Subject[] = [];
 
 /** What the status bar's tooltip says about the language server: where it
  * runs (`planLocation`), and its `serverInfo.version` once it has started,
@@ -146,18 +160,21 @@ export async function activate(context: ExtensionContext): Promise<void> {
   packageStatusBarItem.command = 'comline.packageStatusBarMenu';
   context.subscriptions.push(packageStatusBarItem);
 
-  const configWatcher = workspace.createFileSystemWatcher('**/config.idp');
-  configWatcher.onDidCreate(() => void refreshPackageRoots());
-  configWatcher.onDidDelete(() => void refreshPackageRoots());
-  // The label is the `congregation` name, read fresh on each update.
-  configWatcher.onDidChange(() => updatePackageStatusBarItem());
-  context.subscriptions.push(configWatcher);
-  context.subscriptions.push(workspace.onDidChangeWorkspaceFolders(() => void refreshPackageRoots()));
-  // Renaming or moving a package's directory reports the directory only,
-  // which `**/config.idp` doesn't match.
-  context.subscriptions.push(workspace.onDidRenameFiles(() => void refreshPackageRoots()));
+  // Content too: a package's name is its `congregation`, and a user
+  // configuration's package its `package` key.
+  for (const glob of [MANIFEST_GLOB, USER_CONFIG_GLOB]) {
+    const watcher = workspace.createFileSystemWatcher(glob);
+    watcher.onDidCreate(() => void refreshSubjects());
+    watcher.onDidDelete(() => void refreshSubjects());
+    watcher.onDidChange(() => void refreshSubjects());
+    context.subscriptions.push(watcher);
+  }
+  context.subscriptions.push(workspace.onDidChangeWorkspaceFolders(() => void refreshSubjects()));
+  // Renaming or moving a directory reports the directory only, which the
+  // globs don't match.
+  context.subscriptions.push(workspace.onDidRenameFiles(() => void refreshSubjects()));
   context.subscriptions.push(window.onDidChangeActiveTextEditor(() => updatePackageStatusBarItem()));
-  void refreshPackageRoots();
+  void refreshSubjects();
 
   // Whether a declared target is handled - unknown language, below the
   // generator's floor or a dependency's, past what it verified - is the
@@ -179,14 +196,14 @@ export async function activate(context: ExtensionContext): Promise<void> {
     // The CLI commands don't depend on the language server: they're
     // registered before it is looked up, so a server that isn't found leaves
     // them working.
-    commands.registerCommand('comline.build', () => runCliCommand(BUILD)),
-    commands.registerCommand('comline.check', () => runCliCommand(CHECK)),
-    // `comline generation` and `comline generation clean` (cli#153 renamed
-    // `generate`/`clean`); the command ids stay `comline.generate`/`.clean`
-    // so keybindings and tasks that use them keep working.
-    commands.registerCommand('comline.generate', () => runCliCommand(GENERATE)),
-    commands.registerCommand('comline.clean', () => runCliCommand(CLEAN)),
-    commands.registerCommand('comline.selectPackage', () => selectPackageRoot()),
+    commands.registerCommand('comline.build', () => runCliCommand('build')),
+    commands.registerCommand('comline.check', () => runCliCommand('check')),
+    // What each runs is `subject.ts`'s `actionFor`. The CLI has renamed its
+    // subcommands (cli#153, cli#205); the command ids stay as they are so
+    // keybindings and tasks that use them keep working.
+    commands.registerCommand('comline.generate', () => runCliCommand('generate')),
+    commands.registerCommand('comline.clean', () => runCliCommand('clean')),
+    commands.registerCommand('comline.selectPackage', () => selectSubject()),
     commands.registerCommand('comline.packageStatusBarMenu', () => showPackageStatusBarMenu()),
     // No client-side formatting provider for `.idp` is registered here —
     // would be redundant and conflicting, not just unnecessary. Since
@@ -424,90 +441,80 @@ export async function deactivate(): Promise<void> {
   }
 }
 
-interface PackageQuickPickItem extends QuickPickItem {
-  root: string;
+interface SubjectQuickPickItem extends QuickPickItem {
+  subject: Subject;
 }
 
-/** `path.relative`-based containment check — a raw `startsWith` on `fsPath`
- * strings would wrongly match `packages/foo2` against a root of `packages/foo`. */
-function isUnder(root: string, filePath: string): boolean {
-  const rel = path.relative(root, filePath);
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
-}
+const MANIFEST_GLOB = '**/config.idp';
+/** `comline.toml`, and the ones by another name that `--config` takes. */
+const USER_CONFIG_GLOB = '**/{comline.toml,comline.*.toml}';
 
-/** Which discovered root (if any) the active editor's file lives under.
- * Nearest ancestor wins when packages are nested (shortest relative path). */
-function rootContainingActiveFile(roots: string[]): string | undefined {
-  const doc = window.activeTextEditor?.document;
-  if (!doc || doc.uri.scheme !== 'file') {
-    return undefined;
-  }
-  const filePath = doc.uri.fsPath;
-  const matches = roots.filter((root) => isUnder(root, filePath));
-  if (matches.length === 0) {
-    return undefined;
-  }
-  matches.sort((a, b) => path.relative(a, filePath).length - path.relative(b, filePath).length);
-  return matches[0];
-}
-
-/** Best-effort `congregation <name>` label for a package root — cosmetic
- * only, never load-bearing for resolution; falls back to the directory name. */
-function packageLabel(root: string): string {
+function readFile(file: string): string | undefined {
   try {
-    const contents = fs.readFileSync(path.join(root, 'config.idp'), 'utf8');
-    const match = /\bcongregation\s+([a-zA-Z_][a-zA-Z0-9_]*)/.exec(contents);
-    if (match) {
-      return match[1];
-    }
+    return fs.readFileSync(file, 'utf8');
   } catch {
-    // fall through to the basename below
+    return undefined;
   }
-  return path.basename(root);
 }
 
-async function discoverPackageRoots(): Promise<string[]> {
-  const folders = workspace.workspaceFolders ?? [];
-  const roots: string[] = [];
-  for (const folder of folders) {
-    const found = await workspace.findFiles(
-      new RelativePattern(folder, '**/config.idp'),
-      '{**/node_modules/**,**/.git/**}',
-      100
-    );
-    roots.push(...found.map((uri) => path.dirname(uri.fsPath)));
-  }
-  return roots;
+async function findInWorkspace(glob: string): Promise<string[]> {
+  const found = await Promise.all(
+    (workspace.workspaceFolders ?? []).map((folder) =>
+      workspace.findFiles(new RelativePattern(folder, glob), '{**/node_modules/**,**/.git/**}', 100)
+    )
+  );
+  return found.flat().map((uri) => uri.fsPath);
 }
 
-async function refreshPackageRoots(): Promise<void> {
-  discoveredPackageRoots = await discoverPackageRoots();
+async function refreshSubjects(): Promise<void> {
+  const [manifests, tomls] = await Promise.all([
+    findInWorkspace(MANIFEST_GLOB),
+    findInWorkspace(USER_CONFIG_GLOB),
+  ]);
+  subjects = readSubjects(manifests, tomls, readFile);
 
-  const stored = extensionContext.workspaceState.get<string>(SELECTED_PACKAGE_KEY);
-  if (stored && !discoveredPackageRoots.includes(stored)) {
-    await extensionContext.workspaceState.update(SELECTED_PACKAGE_KEY, undefined);
+  const stored = extensionContext.workspaceState.get<string>(SELECTED_KEY);
+  if (stored && !subjects.some((subject) => subject.id === stored)) {
+    await extensionContext.workspaceState.update(SELECTED_KEY, undefined);
   }
 
   updatePackageStatusBarItem();
 }
 
+/** The one picked as active, or else the one the active editor's file belongs
+ * to. Only picking persists: opening a file never silently and permanently
+ * pins a package. */
+function currentSubject(): Subject | undefined {
+  const stored = extensionContext.workspaceState.get<string>(SELECTED_KEY);
+  const doc = window.activeTextEditor?.document;
+  return (
+    subjects.find((subject) => subject.id === stored) ??
+    (doc?.uri.scheme === 'file' ? subjectOfFile(subjects, doc.uri.fsPath) : undefined)
+  );
+}
+
+/** Where a subject is, relative to its workspace folder. */
+function subjectPath(subject: Subject): string {
+  const base = workspace.getWorkspaceFolder(Uri.file(subject.id));
+  return base ? path.relative(base.uri.fsPath, subject.id) || '.' : subject.id;
+}
+
 function updatePackageStatusBarItem(): void {
-  // Always visible with 1+ packages — shows the current context even when
-  // there's only one (nothing to disambiguate, but still worth seeing at a
-  // glance), same idea as an editor's always-shown git branch indicator.
-  // Resolution itself stays fully implicit either way (resolvePackageRoot
-  // never prompts for a single package) — this only controls visibility.
-  if (discoveredPackageRoots.length < 1) {
+  // Always visible with 1+ packages or user configurations — shows the
+  // current context even when there's only one (nothing to disambiguate, but
+  // still worth seeing at a glance), same idea as an editor's always-shown
+  // git branch indicator. Resolution itself stays fully implicit either way
+  // (resolveSubject never prompts when there's one) — this only controls
+  // visibility.
+  const current = currentSubject() ?? subjects[0];
+  if (!current) {
     packageStatusBarItem.hide();
     return;
   }
-  const current =
-    extensionContext.workspaceState.get<string>(SELECTED_PACKAGE_KEY) ??
-    rootContainingActiveFile(discoveredPackageRoots) ??
-    discoveredPackageRoots[0];
-  packageStatusBarItem.text = `$(comline-mark) $(package) ${packageLabel(current)}`;
+  packageStatusBarItem.text =
+    `$(comline-mark) ${current.kind === 'package' ? '$(package)' : '$(gear)'} ${current.name}`;
   packageStatusBarItem.tooltip =
-    `Currently active/selected package:\n${current}\n\n` +
+    `Currently active/selected:\n${subjectLabel(current)}\n${current.id}\n\n` +
     `Language server: ${serverStatusLine()}\n` +
     (serverStatus.location ? `${serverStatus.location}\n` : '') +
     `\nCLI: ${cliStatus.version ?? cliStatus.problem ?? 'checking'}\n` +
@@ -524,35 +531,29 @@ function serverStatusLine(): string {
   return serverStatus.problem ?? (serverStatus.location ? 'starting' : 'not started');
 }
 
-function toPackageQuickPickItem(root: string): PackageQuickPickItem {
-  const base = workspace.getWorkspaceFolder(Uri.file(root));
-  return {
-    root,
-    label: packageLabel(root),
-    description: base ? path.relative(base.uri.fsPath, root) : root,
-    detail: root,
-  };
-}
-
-async function showPackageQuickPick(
-  roots: string[],
-  preselect: string | undefined
-): Promise<string | undefined> {
-  const items = roots.map(toPackageQuickPickItem);
-  const quickPick = window.createQuickPick<PackageQuickPickItem>();
-  quickPick.title = 'Select Comline Package';
-  quickPick.placeholder = 'Which Comline package should CLI commands act on?';
+async function showSubjectQuickPick(
+  choices: Subject[],
+  preselect: Subject | undefined
+): Promise<Subject | undefined> {
+  const items: SubjectQuickPickItem[] = choices.map((subject) => ({
+    subject,
+    label: subjectLabel(subject),
+    description: subjectPath(subject),
+    detail: subject.id,
+  }));
+  const quickPick = window.createQuickPick<SubjectQuickPickItem>();
+  quickPick.title = 'Select Comline Package or User Config';
+  quickPick.placeholder = 'What should CLI commands act on?';
+  quickPick.matchOnDescription = true;
   quickPick.items = items;
-  if (preselect) {
-    const preselected = items.find((item) => item.root === preselect);
-    if (preselected) {
-      quickPick.activeItems = [preselected];
-    }
+  const preselected = items.find((item) => item.subject === preselect);
+  if (preselected) {
+    quickPick.activeItems = [preselected];
   }
 
-  return new Promise<string | undefined>((resolve) => {
+  return new Promise<Subject | undefined>((resolve) => {
     quickPick.onDidAccept(() => {
-      resolve(quickPick.selectedItems[0]?.root);
+      resolve(quickPick.selectedItems[0]?.subject);
       quickPick.hide();
     });
     quickPick.onDidHide(() => {
@@ -570,129 +571,131 @@ async function showPackageQuickPick(
 // shortcut hint for an entry present here.
 const COMMAND_KEYBINDING_LABELS: Record<string, string> = {};
 
-/** A CLI action: the subcommands it runs in order, each only if the one
- * before it succeeded. */
-interface CliAction {
-  label: string;
-  steps: string[][];
-}
-
-const BUILD: CliAction = { label: 'build', steps: [['package', 'build']] };
-const CHECK: CliAction = { label: 'check', steps: [['package', 'check']] };
-// Cleans first: `comline generation` only writes, so files of a renamed or
-// removed namespace, target or layout would otherwise stay behind.
-const GENERATE: CliAction = { label: 'generation', steps: [['generation', 'clean'], ['generation']] };
-const CLEAN: CliAction = { label: 'generation clean', steps: [['generation', 'clean']] };
-
-const CLI_ACTIONS: { action: CliAction; label: string }[] = [
-  { action: BUILD, label: 'Build' },
-  { action: CHECK, label: 'Check' },
-  { action: GENERATE, label: 'Generate' },
-  { action: CLEAN, label: 'Clean' },
+const ACTION_LABELS: { id: ActionId; label: string }[] = [
+  { id: 'build', label: 'Build' },
+  { id: 'check', label: 'Check' },
+  { id: 'generate', label: 'Generate' },
+  { id: 'clean', label: 'Clean' },
 ];
 
 interface StatusBarMenuItem extends QuickPickItem {
-  action?: 'switch' | 'run';
-  cliAction?: CliAction;
-  root?: string;
+  /** Absent on "Change Active" and on separators. */
+  run?: { id: ActionId; subject: Subject };
 }
 
-/** One section per discovered package offering Build/Check/Generate/Clean
- * scoped to just that package — lets a command run against a package other
- * than the active one without switching it — followed by "Change Active
- * Package" last, since it acts on the whole menu rather than one package. */
-function buildStatusBarMenuItems(roots: string[]): StatusBarMenuItem[] {
+/** One section per package and user configuration, offering the actions it
+ * takes scoped to just that one — lets a command run against another than the
+ * active one without switching it — followed by "Change Active" last, since
+ * it acts on the whole menu rather than one section. `named` puts each row's
+ * section on the row as well, for when the separators don't show. */
+function buildStatusBarMenuItems(named: boolean): StatusBarMenuItem[] {
+  const labels = subjectLabels(subjects, subjectPath);
   const items: StatusBarMenuItem[] = [];
 
-  for (const root of roots) {
-    items.push({ label: packageLabel(root), kind: QuickPickItemKind.Separator });
-    for (const { action, label } of CLI_ACTIONS) {
-      items.push({ label, action: 'run', cliAction: action, root });
+  for (const subject of subjects) {
+    const section = labels.get(subject.id) ?? subjectLabel(subject);
+    items.push({ label: section, kind: QuickPickItemKind.Separator });
+    for (const { id, label } of ACTION_LABELS) {
+      if (actionFor(subject, id)) {
+        items.push({ label, description: named ? section : undefined, run: { id, subject } });
+      }
     }
   }
 
   items.push(
     { label: 'Actions', kind: QuickPickItemKind.Separator },
     {
-      label: 'Change Active Package',
+      label: 'Change Active',
       description: COMMAND_KEYBINDING_LABELS['comline.selectPackage'],
-      action: 'switch',
     }
   );
 
   return items;
 }
 
-/** Status-bar click entry point: a menu of "change the active package" plus
- * a run-against-this-package-only section per discovered package, shown
- * before anything actually runs — the Command Palette's "Comline: Select
- * Active Package" skips straight to the picker instead, since its title
- * already says what it does. */
+/** Status-bar click entry point: a run-against-this-only section per package
+ * and user configuration plus "Change Active", shown before anything actually
+ * runs — the Command Palette's "Comline: Select Active Package or User
+ * Config" skips straight to the picker instead, since its title already says
+ * what it does. */
 async function showPackageStatusBarMenu(): Promise<void> {
-  await refreshPackageRoots();
-  const picked = await window.showQuickPick(buildStatusBarMenuItems(discoveredPackageRoots), {
-    title: 'Comline',
+  await refreshSubjects();
+
+  const quickPick = window.createQuickPick<StatusBarMenuItem>();
+  quickPick.title = 'Comline';
+  quickPick.matchOnDescription = true;
+  quickPick.items = buildStatusBarMenuItems(false);
+  // The editor drops the separators while there's a filter, which would leave
+  // one "Generate" per section with nothing to tell them apart.
+  let named = false;
+  quickPick.onDidChangeValue((value) => {
+    if (named !== (value !== '')) {
+      named = !named;
+      quickPick.items = buildStatusBarMenuItems(named);
+    }
   });
-  if (!picked?.action) {
-    return;
-  }
-  if (picked.action === 'switch') {
-    await selectPackageRoot();
-  } else if (picked.action === 'run' && picked.cliAction && picked.root) {
-    await runCliCommand(picked.cliAction, picked.root);
+  const picked = await new Promise<StatusBarMenuItem | undefined>((resolve) => {
+    quickPick.onDidAccept(() => {
+      resolve(quickPick.selectedItems[0]);
+      quickPick.hide();
+    });
+    quickPick.onDidHide(() => {
+      quickPick.dispose();
+      resolve(undefined);
+    });
+    quickPick.show();
+  });
+
+  if (picked?.run) {
+    await runCliCommand(picked.run.id, picked.run.subject);
+  } else if (picked) {
+    await selectSubject();
   }
 }
 
-/** Always force-opens the picker, bypassing the persisted/active-file shortcuts. */
-async function selectPackageRoot(): Promise<void> {
-  await refreshPackageRoots();
-  if (discoveredPackageRoots.length < 2) {
-    window.showInformationMessage(
-      discoveredPackageRoots.length === 0
-        ? 'Comline: no Comline package (config.idp) found in this workspace.'
-        : 'Comline: only one package found in this workspace — nothing to switch.'
-    );
-    return;
-  }
-  const preselect = rootContainingActiveFile(discoveredPackageRoots);
-  const picked = await showPackageQuickPick(discoveredPackageRoots, preselect);
+const NOTHING_FOUND =
+  'Comline: no Comline package (config.idp) or user config (comline.toml) found in this workspace.';
+
+async function pickActiveSubject(
+  choices: Subject[],
+  preselect: Subject | undefined
+): Promise<Subject | undefined> {
+  const picked = await showSubjectQuickPick(choices, preselect);
   if (picked) {
-    await extensionContext.workspaceState.update(SELECTED_PACKAGE_KEY, picked);
-    updatePackageStatusBarItem();
-  }
-}
-
-/** Resolves which package root a CLI command should run against. Only an
- * explicit QuickPick confirmation (or `comline.selectPackage`) persists a
- * selection — the active-file default below is deliberately per-invocation
- * only, so opening a file never silently and permanently pins a package. */
-async function resolvePackageRoot(): Promise<string | undefined> {
-  await refreshPackageRoots();
-  const roots = discoveredPackageRoots;
-
-  if (roots.length === 0) {
-    return undefined;
-  }
-  if (roots.length === 1) {
-    return roots[0];
-  }
-
-  const stored = extensionContext.workspaceState.get<string>(SELECTED_PACKAGE_KEY);
-  if (stored && roots.includes(stored)) {
-    return stored;
-  }
-
-  const activeRoot = rootContainingActiveFile(roots);
-  if (activeRoot) {
-    return activeRoot;
-  }
-
-  const picked = await showPackageQuickPick(roots, undefined);
-  if (picked) {
-    await extensionContext.workspaceState.update(SELECTED_PACKAGE_KEY, picked);
+    await extensionContext.workspaceState.update(SELECTED_KEY, picked.id);
     updatePackageStatusBarItem();
   }
   return picked;
+}
+
+/** Always force-opens the picker, bypassing the persisted/active-file shortcuts. */
+async function selectSubject(): Promise<void> {
+  await refreshSubjects();
+  if (subjects.length < 2) {
+    window.showInformationMessage(
+      subjects.length === 0
+        ? NOTHING_FOUND
+        : `Comline: ${subjectLabel(subjects[0])} is the only one in this workspace — nothing to switch.`
+    );
+    return;
+  }
+  await pickActiveSubject(subjects, currentSubject());
+}
+
+/** Resolves what a CLI command should run against: the active one, or the
+ * only one that takes the action, or the one picked. */
+async function resolveSubject(id: ActionId): Promise<Subject | undefined> {
+  await refreshSubjects();
+  if (subjects.length === 0) {
+    window.showErrorMessage(NOTHING_FOUND);
+    return undefined;
+  }
+  const current = currentSubject();
+  if (current) {
+    return current;
+  }
+  const choices = subjects.filter((subject) => actionFor(subject, id));
+  return choices.length === 1 ? choices[0] : pickActiveSubject(choices.length > 0 ? choices : subjects, undefined);
 }
 
 /** Where the language server or the CLI is and how to run it, from the
@@ -715,18 +718,82 @@ async function resolveProgram(tool: Tool, context?: ExtensionContext): Promise<P
   return verifyPlan(tool, planProgram({ tool, mode, customPath, bundled }, systemProbe()));
 }
 
-/** `rootOverride` runs against a specific package without touching the
- * persisted active-package selection — used by the status bar menu's
- * per-package actions. Omit it to resolve the active package normally. */
-async function runCliCommand(action: CliAction, rootOverride?: string): Promise<void> {
+/** An action the active user configuration doesn't take (Build): says whose
+ * it is, and offers to run it there when that package is in the workspace. */
+async function offerItsPackage(id: ActionId, subject: Subject): Promise<void> {
+  const generates = subject.kind === 'config' ? subject.generates : undefined;
+  const owner =
+    generates?.kind === 'directory'
+      ? subjects.find((s) => s.kind === 'package' && s.dir === generates.dir)
+      : undefined;
+  const run = owner && `${ACTION_LABELS.find((action) => action.id === id)?.label} ${subjectLabel(owner)}`;
+  const picked = await window.showErrorMessage(
+    `Comline: ${subjectLabel(subject)} only says how code is generated; '${id}' is for the package itself` +
+      (generates?.kind === 'directory' ? `, in ${generates.dir}.` : '.'),
+    ...(run ? [run] : [])
+  );
+  if (owner && picked === run) {
+    await runCliCommand(id, owner);
+  }
+}
+
+/** Shows what `generation clean` would remove for a user configuration, and
+ * asks. The CLI removes an output directory whole, and one of these is in an
+ * application's tree, so that can be more than generated code. */
+async function confirmRemoval(plan: Exclude<Plan, { kind: 'error' }>, subject: Subject): Promise<boolean> {
+  const launch = launchFor(
+    plan,
+    ['--plain', ...subjectArgs(subject), 'generation', 'clean', '--dry-run'],
+    {},
+    process.env
+  );
+  let removed: string[];
+  try {
+    // The CLI reports on stderr.
+    const { stdout, stderr } = await execFileAsync(launch.command, launch.args, {
+      timeout: 30000,
+      env: launch.env,
+    });
+    removed = removalLines(`${stdout}\n${stderr}`);
+  } catch (err) {
+    const detail = (err as { stderr?: string }).stderr?.trim() || String(err);
+    window.showErrorMessage(`Comline: couldn't list what Clean would remove, so nothing was removed. ${detail}`);
+    return false;
+  }
+  if (removed.length === 0) {
+    window.showInformationMessage(`Comline: nothing to clean for ${subjectLabel(subject)}.`);
+    return false;
+  }
+  const remove = 'Remove';
+  const answer = await window.showWarningMessage(
+    `Remove the generated code of ${subjectLabel(subject)}?`,
+    {
+      modal: true,
+      detail:
+        `In ${subject.dir}:\n${removed.join('\n')}\n\n` +
+        `A folder is removed with everything in it, including files Comline didn't generate.`,
+    },
+    remove
+  );
+  return answer === remove;
+}
+
+/** `target` runs against a specific package or user configuration without
+ * touching the persisted active selection — used by the status bar menu's
+ * per-section actions. Omit it to resolve the active one normally. */
+async function runCliCommand(id: ActionId, target?: Subject): Promise<void> {
   if (!workspace.workspaceFolders?.length) {
     window.showErrorMessage('Comline: no workspace folder open.');
     return;
   }
 
-  const packageRoot = rootOverride ?? (await resolvePackageRoot());
-  if (!packageRoot) {
-    window.showErrorMessage('Comline: no Comline package (config.idp) found in this workspace.');
+  const subject = target ?? (await resolveSubject(id));
+  if (!subject) {
+    return;
+  }
+  const action = actionFor(subject, id);
+  if (!action) {
+    await offerItsPackage(id, subject);
     return;
   }
 
@@ -740,10 +807,13 @@ async function runCliCommand(action: CliAction, rootOverride?: string): Promise<
     window.showErrorMessage(plan.message);
     return;
   }
+  if (action.confirmRemoval && !(await confirmRemoval(plan, subject))) {
+    return;
+  }
 
   for (const subcommand of action.steps) {
     const name = subcommand.join(' ');
-    const exitCode = await runCliTask(plan, packageRoot, subcommand);
+    const exitCode = await runCliTask(plan, subject, subcommand);
     if (exitCode !== 0) {
       window.showErrorMessage(
         `Comline: ${name} failed (exit ${exitCode}). See the terminal for details.`
@@ -758,16 +828,16 @@ async function runCliCommand(action: CliAction, rootOverride?: string): Promise<
  * resolves with its exit code once it ends. */
 async function runCliTask(
   plan: Exclude<Plan, { kind: 'error' }>,
-  packageRoot: string,
+  subject: Subject,
   subcommand: string[]
 ): Promise<number | undefined> {
   const name = subcommand.join(' ');
   // eslint-disable-next-line @typescript-eslint/naming-convention
-  const launch = launchFor(plan, ['--path', packageRoot, ...subcommand], { CLICOLOR_FORCE: '1' }, process.env);
+  const launch = launchFor(plan, [...subjectArgs(subject), ...subcommand], { CLICOLOR_FORCE: '1' }, process.env);
   const task = new Task(
     { type: 'comline', subcommand: name },
     TaskScope.Workspace,
-    `Comline: ${name} (${packageLabel(packageRoot)})`,
+    `Comline: ${name} (${subject.name})`,
     'comline',
     new ProcessExecution(launch.command, launch.args, launch.env ? { env: launch.env } : {})
   );

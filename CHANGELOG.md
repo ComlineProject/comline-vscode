@@ -5,6 +5,15 @@ All notable changes to the "comline-vscode" extension will be documented in this
 ## [Unreleased]
 
 ### Added
+- User configs in the status bar menu: every `comline.toml` that names the
+  package it generates (`package = "../api"`), and every
+  `comline.<variant>.toml`, has a section with Check, Generate and Clean, run
+  with `--config`. Sections read `test (package)` and
+  `client (user config - package test)`, and typing in the menu matches them.
+  A user config can be the active selection too, picked or by the open file.
+  Generate on one doesn't clean first, and Clean lists what it would remove and
+  asks, since the CLI removes an output folder whole. Build isn't offered: it
+  records a version of the package, and the CLI refuses it there.
 - `.idp` completion and hover know every key core reads (#31). Missing before:
   `id`, `wire.handshake` (the name, and the dictionary form with
   `comline.handshake@2`'s `scope`, `newer_consumer`, `same_version_differs` and
@@ -86,6 +95,9 @@ All notable changes to the "comline-vscode" extension will be documented in this
   `comline.toml` is checked against the package it names.
 - Inside a Flatpak, the bundled server reads the generators installed on the
   host. The sandbox has a data directory of its own, where nothing is installed.
+- "Change Active Package" is "Change Active", and `Comline: Select Active
+  Package` is `Comline: Select Active Package or User Config`; the command id is
+  unchanged.
 - Generate runs `comline generation clean` before `comline generation`, so files
   of a renamed or removed namespace, target or layout don't stay behind. It
   stops at the clean if that fails.
