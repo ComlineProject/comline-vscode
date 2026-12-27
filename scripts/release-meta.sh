@@ -20,7 +20,8 @@
 #   dev     a push to main. CI makes the tag itself: a prerelease of the next
 #           unreleased version, `vX.Y.Z-dev.N`, where N counts the commits since
 #           the last stable tag. N only grows along main, and the version sorts
-#           below the release it leads up to. Never published.
+#           below the release it leads up to. Never published. No macOS
+#           packages: the workflow leaves them out.
 #   dry     a manual dispatch: build and package only.
 #   skip    a push to main of a commit that already carries a stable tag:
 #           nothing to build.
@@ -103,7 +104,7 @@ elif [ "${GITHUB_EVENT_NAME:-}" = push ]; then
 
   since=$(git tag --merged HEAD -l 'v*' --sort=-creatordate | grep -v "^$tag\$" | head -n1 || true)
   range=${since:+$since..}HEAD
-  notes="Development build of $(git rev-parse --short HEAD) on \`main\`. **Not published to Open VSX** — install a \`.vsix\` below by hand.
+  notes="Development build of $(git rev-parse --short HEAD) on \`main\`. **Not published to Open VSX** — install a \`.vsix\` below by hand. There is no macOS package; \`universal\` works there with your own \`comline-lsp\`.
 
 Changes since ${since:-the first commit}:
 

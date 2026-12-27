@@ -26,6 +26,10 @@ Only the newest 10 are kept: older dev prereleases are deleted along with
 their tags. A commit that already carries a stable tag gets no dev build.
 `-dev.N` tags are CI's; a pushed one starts nothing.
 
+A dev build has no macOS packages: it doesn't wait for a macOS runner. Every
+other channel builds them. On macOS, try a change with the packages of a dry
+run or a prerelease.
+
 **Prereleases** (`-rc`, `-beta`, …) must lead up to a version that isn't
 released yet: `v0.2.0-rc.1` is refused once `v0.2.0` exists. Their notes come
 from `## [X.Y.Z]` in `CHANGELOG.md` if there is one, else from
@@ -48,9 +52,10 @@ one by downloading its `.vsix` from the releases page.
 | `comline-vscode-X.Y.Z-win32-x64.vsix` | `comline-lsp.exe` |
 | `comline-vscode-X.Y.Z-universal.vsix` | none |
 
-`SHA256SUMS` covers all six. Open VSX serves each user the package for their
-platform. An editor on any other platform falls back to `universal`, where the
-user sets `comline.server.mode` to `path` or `custom`.
+`SHA256SUMS` covers all six (a dev build has the four that aren't macOS's).
+Open VSX serves each user the package for their platform. An editor on any other
+platform falls back to `universal`, where the user sets `comline.server.mode` to
+`path` or `custom`.
 
 Every server is built from the **language-server rev pinned in `package.json`**:
 
@@ -95,8 +100,9 @@ The `comline` CLI is **not** bundled. Build/Check/Generate/Clean need it on
 
 2. **Check the dev build** of that merge commit, which CI has already made as
    a prerelease: install its `.vsix` and try it. A dry run (Actions →
-   *Release Extension* → *Run workflow*) builds the same packages without
-   creating a prerelease. Use it to test a branch before it merges.
+   *Release Extension* → *Run workflow*) builds the same packages, and macOS's,
+   without creating a prerelease. Use it to test a branch before it merges, and
+   to check macOS before you tag.
 
 3. **Tag the merge commit**:
    ```bash
