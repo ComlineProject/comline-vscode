@@ -1,0 +1,28 @@
+{
+  "artifacts": {
+    "vsix": {
+      "targets": {
+        "aarch64-linux": {
+          "bytes": 4130510,
+          "gzip_bytes": 4123906
+        },
+        "universal": {
+          "bytes": 167136,
+          "gzip_bytes": 165512
+        },
+        "x86_64-linux": {
+          "bytes": 4493431,
+          "gzip_bytes": 4477764
+        },
+        "x86_64-windows": {
+          "bytes": 4644050,
+          "gzip_bytes": 4635888
+        }
+      }
+    }
+  },
+  "commit": "bcc1ae1c9d21f0e37e41be9e70efec984b332052",
+  "format": 1,
+  "run": "https://github.com/ComlineProject/comline-vscode/actions/runs/52184603905",
+  "toolchain": null
+}
