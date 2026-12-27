@@ -16,9 +16,9 @@ name: Release Extension
 # dev leaves out macOS's two: a macOS runner can take too long to come free, or
 # never come, and one missing build stops the whole release.
 #
-# Every kind but a tag also measures the six packages, for the Observatory
-# (https://comlineproject.github.io/observatory/): `main`'s sizes are committed
-# to the `reports` branch.
+# Every kind but a tag also measures the packages it made, for the Observatory
+# (https://comlineproject.github.io/observatory/): dev's sizes are committed to
+# the `reports` branch.
 #
 # Only `release`, `prune-dev` and `publish-sizes` write to the repository, and
 # only `publish-openvsx` has the Open VSX token; the last runs for a stable tag
@@ -321,12 +321,12 @@ jobs:
           path: ${{ env.VSIX }}
           if-no-files-found: error
 
-  # The packages as a release ships them. All six or none: a report without one
-  # of them would read as that target being gone.
+  # The packages this run made, as a release ships them. All of them or none: a
+  # report without one would read as that target being gone.
   sizes:
     name: Sizes
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    needs: package
+    needs: [validate, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -345,16 +345,24 @@ jobs:
           merge-multiple: true
           path: dist
 
+      # The packages this run was to make (dev has no macOS ones), under the
+      # Observatory's names for their platforms. One that's missing is an error.
+      - name: Which packages?
+        id: artifacts
+        env:
+          PACKAGES: ${{ needs.validate.outputs.packages }}
+        run: |
+          artifacts=$(jq -r '
+            { "linux-x64": "x86_64-linux", "linux-arm64": "aarch64-linux",
+              "darwin-x64": "x86_64-macos", "darwin-arm64": "aarch64-macos",
+              "win32-x64": "x86_64-windows", "universal": "universal" } as $names
+            | .[] | "vsix@\($names[.] // error("no name for \(.)"))=dist/*-\(.).vsix"' <<<"$PACKAGES")
+          { echo "list<<END"; echo "$artifacts"; echo END; } >> "$GITHUB_OUTPUT"
+
       - uses: Kinflou/langsframew/.github/actions/report-size@684f609dfd43d8fe8f2ca65153b20304fa4e498d # v0.19.0
         with:
           output: reports/vscode.size.json
-          artifacts: |
-            vsix@x86_64-linux=dist/*-linux-x64.vsix
-            vsix@aarch64-linux=dist/*-linux-arm64.vsix
-            vsix@x86_64-macos=dist/*-darwin-x64.vsix
-            vsix@aarch64-macos=dist/*-darwin-arm64.vsix
-            vsix@x86_64-windows=dist/*-win32-x64.vsix
-            vsix@universal=dist/*-universal.vsix
+          artifacts: ${{ steps.artifacts.outputs.list }}
 
       - run: cat reports/vscode.size.json
 
@@ -364,10 +372,12 @@ jobs:
           path: reports/vscode.size.json
           if-no-files-found: error
 
+  # Dev's only: a manual run on `main` has macOS's packages too, which would come
+  # and go in the series.
   publish-sizes:
     name: Publish sizes
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: sizes
+    if: needs.validate.outputs.channel == 'dev'
+    needs: [validate, sizes]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
