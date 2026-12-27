@@ -12,7 +12,9 @@ name: Release Extension
 #   pull request       dry:    the same, when the change touches the build; no
 #                              release, and the Open VSX token is never in reach
 #
-# Every kind builds, smoke-tests and packages the same six packages.
+# Every kind builds, smoke-tests and packages the same six packages, except that
+# dev leaves out macOS's two: a macOS runner can take too long to come free, or
+# never come, and one missing build stops the whole release.
 #
 # Only `release` and `prune-dev` write to the repository, and only
 # `publish-openvsx` has the Open VSX token; the last runs for a stable tag
@@ -62,6 +64,8 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
       rev: ${{ steps.pin.outputs.rev }}
+      builds: ${{ steps.platforms.outputs.builds }}
+      packages: ${{ steps.platforms.outputs.packages }}
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
@@ -85,6 +89,39 @@ jobs:
           echo "--- notes.md"
           cat notes.md 2>/dev/null || echo "(none: nothing to build)"
 
+      # The matrices of `build` and `package`, made here because a job's `if`
+      # can't see its matrix.
+      #
+      # Linux is static musl: no glibc floor, so it runs on any distro. It builds
+      # in the tools image (Rust 1.99.1, the native musl target and musl-gcc,
+      # binutils); macOS and Windows have no container. darwin-x64 is
+      # cross-compiled on the arm64 runner and smoke-tested under Rosetta.
+      #
+      # `universal` carries no binary: the fallback an editor installs on any
+      # platform not listed, where the user points comline.server.* at a
+      # comline-lsp of their own.
+      - name: Which platforms?
+        id: platforms
+        env:
+          CHANNEL: ${{ steps.meta.outputs.channel }}
+          TOOLS: ghcr.io/comlineproject/ci-tools@sha256:b9301f9caf3e47f0b839de85efda178f698a55daf7fc387b463adeec93ecd433
+          PLATFORMS: |
+            [
+              {"target": "linux-x64", "rust": "x86_64-unknown-linux-musl", "os": "ubuntu-24.04", "musl": true},
+              {"target": "linux-arm64", "rust": "aarch64-unknown-linux-musl", "os": "ubuntu-24.04-arm", "musl": true},
+              {"target": "darwin-arm64", "rust": "aarch64-apple-darwin", "os": "macos-15"},
+              {"target": "darwin-x64", "rust": "x86_64-apple-darwin", "os": "macos-15", "rosetta": true},
+              {"target": "win32-x64", "rust": "x86_64-pc-windows-msvc", "os": "windows-2025", "exe": ".exe"}
+            ]
+        run: |
+          builds=$(jq -c '
+            map(select(env.CHANNEL != "dev" or (.target | startswith("darwin-") | not))
+                | .container = (if .musl then env.TOOLS else "" end))' <<<"$PLATFORMS")
+          packages=$(jq -c 'map(.target) + ["universal"]' <<<"$builds")
+          echo "builds=$builds" >> "$GITHUB_OUTPUT"
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "$packages"
+
       - name: The pinned language-server rev must exist
         id: pin
         run: |
@@ -107,39 +144,11 @@ jobs:
     if: needs.validate.outputs.channel != 'skip'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    # Linux builds in the tools image (Rust 1.99.1, the native musl target and
-    # musl-gcc, binutils); macOS and Windows have no container.
     container: ${{ matrix.container }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Linux is static musl: no glibc floor, so it runs on any distro.
-          - target: linux-x64
-            rust: x86_64-unknown-linux-musl
-            os: ubuntu-24.04
-            container: ghcr.io/comlineproject/ci-tools@sha256:b9301f9caf3e47f0b839de85efda178f698a55daf7fc387b463adeec93ecd433
-            musl: true
-          - target: linux-arm64
-            rust: aarch64-unknown-linux-musl
-            os: ubuntu-24.04-arm
-            container: ghcr.io/comlineproject/ci-tools@sha256:b9301f9caf3e47f0b839de85efda178f698a55daf7fc387b463adeec93ecd433
-            musl: true
-          - target: darwin-arm64
-            rust: aarch64-apple-darwin
-            os: macos-15
-            container: ""
-          # Cross-compiled on the arm64 runner, smoke-tested under Rosetta.
-          - target: darwin-x64
-            rust: x86_64-apple-darwin
-            os: macos-15
-            container: ""
-            rosetta: true
-          - target: win32-x64
-            rust: x86_64-pc-windows-msvc
-            os: windows-2025
-            container: ""
-            exe: .exe
+        include: ${{ fromJSON(needs.validate.outputs.builds) }}
     steps:
       - name: Harden the runner
         if: matrix.container == ''
@@ -240,10 +249,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # `universal` carries no binary: the fallback an editor installs on any
-        # platform not listed, where the user points comline.server.* at a
-        # comline-lsp of their own.
-        target: [linux-x64, linux-arm64, darwin-arm64, darwin-x64, win32-x64, universal]
+        target: ${{ fromJSON(needs.validate.outputs.packages) }}
     env:
       VSIX: comline-vscode-${{ needs.validate.outputs.version }}-${{ matrix.target }}.vsix
     steps:
