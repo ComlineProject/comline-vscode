@@ -29,21 +29,41 @@ This extension provides rich language support for Comline through integration wi
 - Code folding for struct/enum/protocol blocks
 - `comline.toml` highlighting, and diagnostics, completion, hover and quick
   fixes from the Comline language server, which reads the file against the
-  package next to it: the languages `config.idp` declares, the wire entries in
-  view, and the versions its generators handle. Other TOML extensions such as
-  Even Better TOML attach to the `toml` language, so they leave `comline.toml`
-  (its own `comline-toml` language) alone
+  package it names (`package = "../api"`), or the one next to it: the languages
+  `config.idp` declares, the wire entries in view, and the versions its
+  generators handle. Other TOML extensions such as Even Better TOML attach to
+  the `toml` language, so they leave `comline.toml` (its own `comline-toml`
+  language) alone
 
 ### ⚙️ CLI Commands
 A Comline icon in the editor title bar (when a `.ids`/`.idp` file or `comline.toml` is open)
 opens a menu to run the [comline CLI](https://github.com/ComlineProject/cli)
 against the current workspace, with a toast reporting success or failure:
-- **Build** — compile and freeze a new version
-- **Check** — validate without writing anything
-- **Generate** — clean, then write generated code for every configured target (`comline generation clean`, then `comline generation`), so nothing stale is left behind
-- **Clean** — remove generated code (`comline generation clean`)
+- **Build** — compile and freeze a new version (`comline package build`)
+- **Check** — validate without writing anything (`comline package check`)
+- **Generate** — write generated code for every configured target (`comline generation`)
+- **Clean** — remove generated code (`comline generation clean`), after listing what would go and asking
 
-Each is also available from the Command Palette as `Comline: Build` /
+Clean asks because the CLI removes an output folder whole, with anything else
+that's in it: with `out = "src"`, that's a package's schemas. Generate doesn't
+clean first, so files of a renamed or removed schema stay until you run Clean.
+
+The status bar item opens the same actions for everything found in the workspace,
+one section each:
+- **Packages**, shown as `test (package)`: a directory with a `config.idp`.
+- **User configs**, shown as `client (user config - package test)`: a
+  `comline.toml` that names the package it generates (`package = "../api"`), or a
+  `comline.<variant>.toml`. It goes by its directory's name, or by the variant.
+  A package's own `comline.toml` has no section; the package's actions use it.
+
+On a user config, **Check** checks the file (`comline config check`), and there
+is no **Build**: only the package itself records versions.
+
+**Change Active** (`Comline: Select Active Package or User Config` in the Command
+Palette) picks the one the Command Palette's actions run on. Until you pick, it
+is the one the open file belongs to.
+
+The actions are also in the Command Palette, as `Comline: Build` /
 `Comline: Check` / `Comline: Generate` / `Comline: Clean`. Requires the
 `comline` CLI to be installed and on `PATH` (or configured via
 `comline.cli.customPath`, see below) — install it with:
@@ -222,9 +242,10 @@ component add comline/rust`, or `comline/typescript`. A language whose generator
 missing shows a warning in `config.idp` with the command, and Build and Generate stop
 with the same command in the terminal. It clears at the next edit after installing.
 
-Generate runs `comline generation` and Clean runs `comline generation clean`,
-so the CLI has to be a version with those commands (cli#153); older ones had
-`generate` and `clean`.
+The commands run `comline package build`, `comline package check`,
+`comline generation` and `comline generation clean`, and `--config` for user
+configs, so the CLI has to be from 2026-12-14 or later (cli#205, cli#204). With an
+older one, install it again.
 
 ## Usage
 
