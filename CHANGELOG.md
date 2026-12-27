@@ -11,9 +11,8 @@ All notable changes to the "comline-vscode" extension will be documented in this
   with `--config`. Sections read `test (package)` and
   `client (user config - package test)`, and typing in the menu matches them.
   A user config can be the active selection too, picked or by the open file.
-  Generate on one doesn't clean first, and Clean lists what it would remove and
-  asks, since the CLI removes an output folder whole. Build isn't offered: it
-  records a version of the package, and the CLI refuses it there.
+  Build isn't offered on one: it records a version of the package, and the CLI
+  refuses it there.
 - `.idp` completion and hover know every key core reads (#31). Missing before:
   `id`, `wire.handshake` (the name, and the dictionary form with
   `comline.handshake@2`'s `scope`, `newer_consumer`, `same_version_differs` and
@@ -98,9 +97,9 @@ All notable changes to the "comline-vscode" extension will be documented in this
 - "Change Active Package" is "Change Active", and `Comline: Select Active
   Package` is `Comline: Select Active Package or User Config`; the command id is
   unchanged.
-- Generate runs `comline generation clean` before `comline generation`, so files
-  of a renamed or removed namespace, target or layout don't stay behind. It
-  stops at the clean if that fails.
+- Clean lists what it would remove and asks first. The CLI removes an output
+  folder whole, with anything else that's in it: with `out = "src"`, that's a
+  package's schemas (cli#258).
 - Inside a Flatpak, `path` mode runs the program on the host through
   `flatpak-spawn --host`, since the sandbox's `PATH` is not the host's. The
   CLI's default mode is `path`, so Build/Check/Generate/Clean find a `comline`

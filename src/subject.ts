@@ -201,31 +201,37 @@ export function subjectOfFile(subjects: Subject[], file: string): Subject | unde
 
 export type ActionId = 'build' | 'check' | 'generate' | 'clean';
 
-/** A CLI action: the subcommands it runs in order, each only if the one
- * before it succeeded. */
+/** A CLI action: the subcommand it runs. */
 export interface CliAction {
   label: string;
-  steps: string[][];
+  subcommand: string[];
   /** Show what it would remove, and ask, before running it. */
   confirmRemoval?: boolean;
 }
 
-const PACKAGE_ACTIONS: Record<ActionId, CliAction> = {
-  build: { label: 'build', steps: [['package', 'build']] },
-  check: { label: 'check', steps: [['package', 'check']] },
-  // Cleans first: `comline generation` only writes, so files of a renamed or
-  // removed namespace, target or layout would otherwise stay behind.
-  generate: { label: 'generation', steps: [['generation', 'clean'], ['generation']] },
-  clean: { label: 'generation clean', steps: [['generation', 'clean']] },
+// `comline generation` only writes, so files of a renamed or removed schema,
+// target or layout stay until Clean. Generate doesn't clean first, and Clean
+// asks, because `generation clean` removes a target's output directory whole:
+// with `out = "src"` that's a package's schemas, or an application's own code
+// (cli#258).
+const GENERATE: CliAction = { label: 'generation', subcommand: ['generation'] };
+const CLEAN: CliAction = {
+  label: 'generation clean',
+  subcommand: ['generation', 'clean'],
+  confirmRemoval: true,
 };
 
-// `generation clean` removes a target's whole output directory, and a user
-// configuration's is in an application's tree, where `out = "src"` holds code
-// written by hand. So Generate doesn't clean first, and Clean asks.
+const PACKAGE_ACTIONS: Record<ActionId, CliAction> = {
+  build: { label: 'build', subcommand: ['package', 'build'] },
+  check: { label: 'check', subcommand: ['package', 'check'] },
+  generate: GENERATE,
+  clean: CLEAN,
+};
+
 const CONFIG_ACTIONS: Partial<Record<ActionId, CliAction>> = {
-  check: { label: 'config check', steps: [['config', 'check']] },
-  generate: { label: 'generation', steps: [['generation']] },
-  clean: { label: 'generation clean', steps: [['generation', 'clean']], confirmRemoval: true },
+  check: { label: 'config check', subcommand: ['config', 'check'] },
+  generate: GENERATE,
+  clean: CLEAN,
 };
 
 /** What an action runs for a subject. Undefined for Build on a user
@@ -240,20 +246,25 @@ export function subjectArgs(subject: Subject): string[] {
   return subject.kind === 'package' ? ['--path', subject.dir] : ['--config', subject.file];
 }
 
-/** What `comline --plain generation clean --dry-run` says would go, for the
- * question asked first: its lines as they are, without the ones around them.
- * Empty when there is nothing to remove. A line this doesn't know is shown,
- * not dropped. */
-export function removalLines(dryRun: string, limit = 15): string[] {
-  const lines = dryRun
+/** What `comline --plain generation clean --dry-run` reports. */
+export interface Removal {
+  /** Whether it would remove anything. */
+  any: boolean;
+  /** Its lines as they are, without the ones around them: what would go, or
+   * why nothing would, when it says. */
+  lines: string[];
+}
+
+/** Reads that dry run, for the question asked before Clean. A line this
+ * doesn't know is kept, not dropped. */
+export function readRemoval(dryRun: string, limit = 15): Removal {
+  const all = dryRun
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '');
-  if (lines.includes('Nothing to clean')) {
-    return [];
-  }
-  const shown = lines.filter((line) => !/^(Cleaning\b|Dry run complete\b)/.test(line));
-  return shown.length > limit
-    ? [...shown.slice(0, limit), `and ${shown.length - limit} more`]
-    : shown;
+  const lines = all.filter((line) => !/^(Cleaning\b|Dry run complete\b|Nothing to clean$)/.test(line));
+  return {
+    any: lines.length > 0 && !all.includes('Nothing to clean'),
+    lines: lines.length > limit ? [...lines.slice(0, limit), `and ${lines.length - limit} more`] : lines,
+  };
 }

@@ -41,8 +41,12 @@ opens a menu to run the [comline CLI](https://github.com/ComlineProject/cli)
 against the current workspace, with a toast reporting success or failure:
 - **Build** — compile and freeze a new version (`comline package build`)
 - **Check** — validate without writing anything (`comline package check`)
-- **Generate** — clean, then write generated code for every configured target (`comline generation clean`, then `comline generation`), so nothing stale is left behind
-- **Clean** — remove generated code (`comline generation clean`)
+- **Generate** — write generated code for every configured target (`comline generation`)
+- **Clean** — remove generated code (`comline generation clean`), after listing what would go and asking
+
+Clean asks because the CLI removes an output folder whole, with anything else
+that's in it: with `out = "src"`, that's a package's schemas. Generate doesn't
+clean first, so files of a renamed or removed schema stay until you run Clean.
 
 The status bar item opens the same actions for everything found in the workspace,
 one section each:
@@ -52,10 +56,7 @@ one section each:
   `comline.<variant>.toml`. It goes by its directory's name, or by the variant.
   A package's own `comline.toml` has no section; the package's actions use it.
 
-On a user config, **Check** checks the file (`comline config check`), **Generate**
-only generates, and **Clean** lists what it would remove and asks first: the CLI
-removes an output folder whole, and a user config's is among an application's
-own files. Files of a renamed or removed schema stay until you run Clean. There
+On a user config, **Check** checks the file (`comline config check`), and there
 is no **Build**: only the package itself records versions.
 
 **Change Active** (`Comline: Select Active Package or User Config` in the Command

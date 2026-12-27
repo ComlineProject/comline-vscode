@@ -11,9 +11,9 @@ import {
   Subject,
   UserConfig,
   actionFor,
+  readRemoval,
   readSubjects,
   readUserConfig,
-  removalLines,
   subjectArgs,
   subjectLabel,
   subjectLabels,
@@ -212,19 +212,20 @@ test('in a directory that is a package and configures another, files are the pac
 
 test('what each action runs', () => {
   const [api, client] = subjectsIn({ 'api/config.idp': '', 'client/comline.toml': 'package = "../api"' });
-  const steps = (subject: Subject, id: ActionId): string[] | undefined =>
-    actionFor(subject, id)?.steps.map((step) => step.join(' '));
+  const runs = (subject: Subject, id: ActionId): string | undefined => actionFor(subject, id)?.subcommand.join(' ');
 
-  assert.deepEqual(steps(api, 'build'), ['package build']);
-  assert.deepEqual(steps(api, 'check'), ['package check']);
-  assert.deepEqual(steps(api, 'generate'), ['generation clean', 'generation']);
-  assert.deepEqual(steps(api, 'clean'), ['generation clean']);
+  assert.equal(runs(api, 'build'), 'package build');
+  assert.equal(runs(api, 'check'), 'package check');
+  assert.equal(runs(client, 'build'), undefined);
+  assert.equal(runs(client, 'check'), 'config check');
 
-  assert.equal(steps(client, 'build'), undefined);
-  assert.deepEqual(steps(client, 'check'), ['config check']);
-  assert.deepEqual(steps(client, 'generate'), ['generation']);
-  assert.deepEqual(steps(client, 'clean'), ['generation clean']);
-  assert.equal(actionFor(client, 'clean')?.confirmRemoval, true);
+  // `generation clean` can remove more than generated code (cli#258): only
+  // Clean runs it, and it asks.
+  for (const subject of [api, client]) {
+    assert.equal(runs(subject, 'generate'), 'generation');
+    assert.equal(runs(subject, 'clean'), 'generation clean');
+    assert.equal(actionFor(subject, 'clean')?.confirmRemoval, true);
+  }
 
   // The CLI takes one or the other, never both.
   assert.deepEqual(subjectArgs(api), ['--path', at('api')]);
@@ -233,19 +234,21 @@ test('what each action runs', () => {
 
 test('what Clean would remove, from the dry run', () => {
   assert.deepEqual(
-    removalLines('\nCleaning (in client/)\n  would remove src/generated\nDry run complete — nothing was deleted\n'),
-    ['would remove src/generated']
+    readRemoval('\nCleaning (in client/)\n  would remove src/generated\nDry run complete — nothing was deleted\n'),
+    { any: true, lines: ['would remove src/generated'] }
   );
-  assert.deepEqual(removalLines('Cleaning (in client/)\nNothing to clean\n'), []);
+  assert.deepEqual(readRemoval('Cleaning (in client/)\nNothing to clean\n'), { any: false, lines: [] });
+  assert.deepEqual(readRemoval(''), { any: false, lines: [] });
+  // Nothing, and why.
   assert.deepEqual(
-    removalLines('Cleaning (in c/)\nskipping generated-file cleanup: package does not compile\nNothing to clean\n'),
-    []
+    readRemoval('Cleaning (in c/)\nskipping generated-file cleanup: package does not compile\nNothing to clean\n'),
+    { any: false, lines: ['skipping generated-file cleanup: package does not compile'] }
   );
   // Worded in a way this doesn't know: shown, not taken for nothing.
-  assert.deepEqual(removalLines('Cleaning\nremoves src\n'), ['removes src']);
+  assert.deepEqual(readRemoval('Cleaning\nremoves src\n'), { any: true, lines: ['removes src'] });
 
   const many = Array.from({ length: 20 }, (_, i) => `  would remove f${i}.rs`).join('\n');
-  const shown = removalLines(`Cleaning\n${many}\nDry run complete`);
-  assert.equal(shown.length, 16);
-  assert.equal(shown[15], 'and 5 more');
+  const { lines } = readRemoval(`Cleaning\n${many}\nDry run complete`);
+  assert.equal(lines.length, 16);
+  assert.equal(lines[15], 'and 5 more');
 });

@@ -62,10 +62,11 @@ import {
 import { cliDisplayVersion, coreRevMismatch, displayVersion, mismatchMessage, serverCoreRev } from './coreRev';
 import {
   ActionId,
+  Removal,
   Subject,
   actionFor,
+  readRemoval,
   readSubjects,
-  removalLines,
   subjectArgs,
   subjectLabel,
   subjectLabels,
@@ -737,9 +738,8 @@ async function offerItsPackage(id: ActionId, subject: Subject): Promise<void> {
   }
 }
 
-/** Shows what `generation clean` would remove for a user configuration, and
- * asks. The CLI removes an output directory whole, and one of these is in an
- * application's tree, so that can be more than generated code. */
+/** Shows what `generation clean` would remove, and asks. The CLI removes an
+ * output directory whole, so that can be more than generated code. */
 async function confirmRemoval(plan: Exclude<Plan, { kind: 'error' }>, subject: Subject): Promise<boolean> {
   const launch = launchFor(
     plan,
@@ -747,21 +747,23 @@ async function confirmRemoval(plan: Exclude<Plan, { kind: 'error' }>, subject: S
     {},
     process.env
   );
-  let removed: string[];
+  let removal: Removal;
   try {
     // The CLI reports on stderr.
     const { stdout, stderr } = await execFileAsync(launch.command, launch.args, {
       timeout: 30000,
       env: launch.env,
     });
-    removed = removalLines(`${stdout}\n${stderr}`);
+    removal = readRemoval(`${stdout}\n${stderr}`);
   } catch (err) {
     const detail = (err as { stderr?: string }).stderr?.trim() || String(err);
     window.showErrorMessage(`Comline: couldn't list what Clean would remove, so nothing was removed. ${detail}`);
     return false;
   }
-  if (removed.length === 0) {
-    window.showInformationMessage(`Comline: nothing to clean for ${subjectLabel(subject)}.`);
+  if (!removal.any) {
+    window.showInformationMessage(
+      [`Comline: nothing to clean for ${subjectLabel(subject)}.`, ...removal.lines].join(' ')
+    );
     return false;
   }
   const remove = 'Remove';
@@ -770,7 +772,7 @@ async function confirmRemoval(plan: Exclude<Plan, { kind: 'error' }>, subject: S
     {
       modal: true,
       detail:
-        `In ${subject.dir}:\n${removed.join('\n')}\n\n` +
+        `In ${subject.dir}:\n${removal.lines.join('\n')}\n\n` +
         `A folder is removed with everything in it, including files Comline didn't generate.`,
     },
     remove
@@ -811,15 +813,11 @@ async function runCliCommand(id: ActionId, target?: Subject): Promise<void> {
     return;
   }
 
-  for (const subcommand of action.steps) {
-    const name = subcommand.join(' ');
-    const exitCode = await runCliTask(plan, subject, subcommand);
-    if (exitCode !== 0) {
-      window.showErrorMessage(
-        `Comline: ${name} failed (exit ${exitCode}). See the terminal for details.`
-      );
-      return;
-    }
+  const name = action.subcommand.join(' ');
+  const exitCode = await runCliTask(plan, subject, action.subcommand);
+  if (exitCode !== 0) {
+    window.showErrorMessage(`Comline: ${name} failed (exit ${exitCode}). See the terminal for details.`);
+    return;
   }
   window.showInformationMessage(`Comline: ${action.label} succeeded.`);
 }
