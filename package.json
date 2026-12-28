@@ -15,7 +15,7 @@
   },
   "comline": {
     "languageServer": {
-      "rev": "7c1fd54ea9bdf1f875e09035dc09d65ad71843c2"
+      "rev": "c955d9fe7fade773c79d8ed7efab4145f6c622d8"
     },
     "idpSchema": {
       "rev": "cdc216989edeca90938ae4a02983d1f6547227bc"
@@ -176,6 +176,9 @@
         ],
         "filenames": [
           "comline.toml"
+        ],
+        "filenamePatterns": [
+          "comline.*.toml"
         ],
         "configuration": "./language-configuration.toml.json",
         "icon": {
