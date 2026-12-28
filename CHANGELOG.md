@@ -87,6 +87,10 @@ All notable changes to the "comline-vscode" extension will be documented in this
   apart; `{{` and `}}` as escapes.
 
 ### Changed
+- The bundled language server moves on to `4a4f52d`. In a `format.idf` that
+  `extends` another, `colons = after` and `annotations = spaced` now undo what
+  the extended one sets. They did nothing there, as both are the default
+  (formatter#15). `comline fmt` agrees from cli#265 on.
 - The bundled language server moves on to `aa904b3`, which formats under a
   `format.idf` that `extends` one with a preset and a rule for the same thing.
   That was refused as "written twice", or stopped the server answering until it
