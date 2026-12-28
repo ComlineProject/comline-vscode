@@ -87,6 +87,12 @@ All notable changes to the "comline-vscode" extension will be documented in this
   apart; `{{` and `}}` as escapes.
 
 ### Changed
+- The bundled language server moves on to `aa904b3`, which formats under a
+  `format.idf` that `extends` one with a preset and a rule for the same thing.
+  That was refused as "written twice", or stopped the server answering until it
+  was restarted. Some files format differently: a rule in the extended file could
+  lose to that file's own preset (formatter#13). `comline fmt` agrees from
+  cli#263 on.
 - The bundled language server moves on to `c955d9f`, which reads
   `comline.<variant>.toml`, and does nothing with a file it doesn't know instead
   of reading it as a schema (language-server#201).
