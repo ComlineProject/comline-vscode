@@ -33,13 +33,14 @@ This extension provides rich language support for Comline through integration wi
   `config.idp` declares, the wire entries in view, and the versions its
   generators handle. Other TOML extensions such as Even Better TOML attach to
   the `toml` language, so they leave `comline.toml` (its own `comline-toml`
-  language) alone
+  language) alone. All of it goes for `comline.<variant>.toml` too, one of
+  several configs in a directory
 - `format.idf`, the config `comline fmt` and Format File use: highlighting, and
   diagnostics, completion and hover from the language server, which reads the
   file as the formatter does, with what it `extends`
 
 ### ⚙️ CLI Commands
-A Comline icon in the editor title bar (when a `.ids`/`.idp` file or `comline.toml` is open)
+A Comline icon in the editor title bar (when a `.ids`/`.idp` file, `comline.toml` or `comline.<variant>.toml` is open)
 opens a menu to run the [comline CLI](https://github.com/ComlineProject/cli)
 against the current workspace, with a toast reporting success or failure:
 - **Build** — compile and freeze a new version (`comline package build`)
@@ -295,7 +296,7 @@ protocol UserService {
 - **Flatpak**: see [Flatpak](#flatpak-vscodium-vs-code)
 
 ### No syntax highlighting
-- Ensure the file has a `.ids`, `.idp` or `.idf` extension, or is named `comline.toml`
+- Ensure the file has a `.ids`, `.idp` or `.idf` extension, or is named `comline.toml` or `comline.<variant>.toml`
 - Try reloading the window: `Ctrl/Cmd+Shift+P` → `Developer: Reload Window`
 
 ### LSP features not working

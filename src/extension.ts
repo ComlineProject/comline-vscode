@@ -302,7 +302,8 @@ export async function activate(context: ExtensionContext): Promise<void> {
     documentSelector: [
       { scheme: 'file', language: 'comline' },
       { scheme: 'file', language: 'comline-package' },
-      // `comline.toml`: the server reads it against the package next to it
+      // `comline.toml` and `comline.<variant>.toml`: the server reads one
+      // against the package it names, or the one next to it
       // (diagnostics, completion, hover, quick fixes).
       { scheme: 'file', language: 'comline-toml' },
       // `format.idf`, the formatter's config: the server reads it as the

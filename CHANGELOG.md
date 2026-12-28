@@ -5,6 +5,11 @@ All notable changes to the "comline-vscode" extension will be documented in this
 ## [Unreleased]
 
 ### Added
+- `comline.<variant>.toml` files are in the `comline-toml` language, as
+  `comline.toml` is: the Comline icon and title bar menu, highlighting,
+  diagnostics, completion, hover and quick fixes. They opened as plain TOML.
+  Needs a language server that reads them (language-server#202): an older one
+  takes them for schemas.
 - `.idf` files, the formatter's config (`format.idf`), are their own language,
   `comline-format`: the Comline icon, highlighting, comment toggling, and
   diagnostics, completion and hover from the language server. An error is what
@@ -82,6 +87,9 @@ All notable changes to the "comline-vscode" extension will be documented in this
   apart; `{{` and `}}` as escapes.
 
 ### Changed
+- The bundled language server moves on to `c955d9f`, which reads
+  `comline.<variant>.toml`, and does nothing with a file it doesn't know instead
+  of reading it as a schema (language-server#201).
 - The bundled language server moves on to `7c1fd54`. It reads `format.idf`, and
   takes the generator that a language in `config.idp` was proven with
   (language-server#198). Its core is the CLI's again (`17fd623`).
