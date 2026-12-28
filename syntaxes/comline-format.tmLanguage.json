@@ -1,0 +1,31 @@
+{
+  "name": "Comline Format",
+  "scopeName": "source.comline-format",
+  "patterns": [
+    {
+      "comment": "A format.idf is the assignments of a .idp, without its congregation header: the same rules, less the ones for a package's own keys (dependency addresses, versions).",
+      "include": "source.comline-package#comments"
+    },
+    { "include": "source.comline-package#booleans" },
+    { "include": "source.comline-package#namespacedKey" },
+    { "include": "source.comline-package#propertyKey" },
+    { "include": "#presetName" },
+    { "include": "source.comline-package#strings" },
+    { "include": "source.comline-package#numbers" },
+    { "include": "source.comline-package#punctuation" },
+    { "include": "source.comline-package#identifiers" }
+  ],
+  "repository": {
+    "presetName": {
+      "patterns": [
+        {
+          "comment": "What a key is set to by name: `indent = tabs`, `newline = crlf`.",
+          "match": "(?<==)[ \\t]*(?!(?:true|false)\\b)([a-zA-Z_][a-zA-Z0-9_]*)\\b",
+          "captures": {
+            "1": { "name": "support.constant.property-value.comline-format" }
+          }
+        }
+      ]
+    }
+  }
+}

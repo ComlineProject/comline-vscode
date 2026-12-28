@@ -305,12 +305,15 @@ export async function activate(context: ExtensionContext): Promise<void> {
       // `comline.toml`: the server reads it against the package next to it
       // (diagnostics, completion, hover, quick fixes).
       { scheme: 'file', language: 'comline-toml' },
+      // `format.idf`, the formatter's config: the server reads it as the
+      // formatter does (diagnostics, completion, hover).
+      { scheme: 'file', language: 'comline-format' },
       // std's schemas (see the `comline-std` provider below): hover and
       // go-to-definition keep working inside them.
       { scheme: STD_SCHEME, language: 'comline' },
     ],
     synchronize: {
-      fileEvents: workspace.createFileSystemWatcher('**/*.{ids,idp}'),
+      fileEvents: workspace.createFileSystemWatcher('**/*.{ids,idp,idf}'),
     },
   };
 

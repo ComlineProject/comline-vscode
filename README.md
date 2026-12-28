@@ -34,6 +34,9 @@ This extension provides rich language support for Comline through integration wi
   generators handle. Other TOML extensions such as Even Better TOML attach to
   the `toml` language, so they leave `comline.toml` (its own `comline-toml`
   language) alone
+- `format.idf`, the config `comline fmt` and Format File use: highlighting, and
+  diagnostics, completion and hover from the language server, which reads the
+  file as the formatter does, with what it `extends`
 
 ### ⚙️ CLI Commands
 A Comline icon in the editor title bar (when a `.ids`/`.idp` file or `comline.toml` is open)
@@ -292,7 +295,7 @@ protocol UserService {
 - **Flatpak**: see [Flatpak](#flatpak-vscodium-vs-code)
 
 ### No syntax highlighting
-- Ensure the file has a `.ids` extension
+- Ensure the file has a `.ids`, `.idp` or `.idf` extension, or is named `comline.toml`
 - Try reloading the window: `Ctrl/Cmd+Shift+P` → `Developer: Reload Window`
 
 ### LSP features not working

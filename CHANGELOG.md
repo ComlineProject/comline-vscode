@@ -5,6 +5,12 @@ All notable changes to the "comline-vscode" extension will be documented in this
 ## [Unreleased]
 
 ### Added
+- `.idf` files, the formatter's config (`format.idf`), are their own language,
+  `comline-format`: the Comline icon, highlighting, comment toggling, and
+  diagnostics, completion and hover from the language server. An error is what
+  `comline fmt` refuses, in its words, and all of them are shown at once. Needs
+  a language server with `format.idf` support (language-server#200): an older one
+  reads the file as a schema.
 - User configs in the status bar menu: every `comline.toml` that names the
   package it generates (`package = "../api"`), and every
   `comline.<variant>.toml`, has a section with Check, Generate and Clean, run
@@ -76,6 +82,9 @@ All notable changes to the "comline-vscode" extension will be documented in this
   apart; `{{` and `}}` as escapes.
 
 ### Changed
+- The bundled language server moves on to `7c1fd54`. It reads `format.idf`, and
+  takes the generator that a language in `config.idp` was proven with
+  (language-server#198). Its core is the CLI's again (`17fd623`).
 - The bundled language server moves on to `8586b65`. A generator or documentation
   renderer that `comline.toml` uses, and that you haven't trusted yet, has a warning
   with the command that trusts it. Inside a Flatpak, the server reads what you trust
