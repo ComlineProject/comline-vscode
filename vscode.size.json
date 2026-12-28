@@ -3,26 +3,26 @@
     "vsix": {
       "targets": {
         "aarch64-linux": {
-          "bytes": 4130510,
-          "gzip_bytes": 4123906
+          "bytes": 4147077,
+          "gzip_bytes": 4140623
         },
         "universal": {
-          "bytes": 167136,
-          "gzip_bytes": 165512
+          "bytes": 168158,
+          "gzip_bytes": 166434
         },
         "x86_64-linux": {
-          "bytes": 4493431,
-          "gzip_bytes": 4477764
+          "bytes": 4522771,
+          "gzip_bytes": 4506262
         },
         "x86_64-windows": {
-          "bytes": 4644050,
-          "gzip_bytes": 4635888
+          "bytes": 4673366,
+          "gzip_bytes": 4665699
         }
       }
     }
   },
-  "commit": "bcc1ae1c9d21f0e37e41be9e70efec984b332052",
+  "commit": "dd66ae4357653ed0989e26e4e7d4d91fe8aed6fc",
   "format": 1,
-  "run": "https://github.com/ComlineProject/comline-vscode/actions/runs/52184603905",
+  "run": "https://github.com/ComlineProject/comline-vscode/actions/runs/52197898940",
   "toolchain": null
 }
