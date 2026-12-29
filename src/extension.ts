@@ -28,7 +28,6 @@ import {
   CompletionItem,
   CompletionItemKind,
   MarkdownString,
-  Hover,
   ConfigurationTarget,
 } from 'vscode';
 import {
@@ -37,17 +36,7 @@ import {
   ServerOptions,
   TransportKind,
 } from 'vscode-languageclient/node';
-import {
-  stripNonCode,
-  keyPathAt,
-  tokenRangeAround,
-  resolveSchemaAtPath,
-  resolveFieldByPathAndWord,
-  idpValueKindLabel,
-  dictionaryFieldsOf,
-  mapEntryOf,
-  IdpFieldSchema,
-} from './idpSchema';
+import { inLanguages, tokenRangeAround } from './idpText';
 import {
   Tool,
   Plan,
@@ -190,10 +179,6 @@ export async function activate(context: ExtensionContext): Promise<void> {
       new LanguagesCompletionProvider(),
       '#'
     ),
-    languages.registerHoverProvider(
-      { scheme: 'file', language: 'comline-package' },
-      new LanguagesHoverProvider()
-    ),
     // The CLI commands don't depend on the language server: they're
     // registered before it is looked up, so a server that isn't found leaves
     // them working.
@@ -294,11 +279,8 @@ export async function activate(context: ExtensionContext): Promise<void> {
   };
 
   const clientOptions: LanguageClientOptions = {
-    // `.idp` is synced so parse-error diagnostics flow from the server (see
-    // language-server's `backend.rs::parse_and_publish_diagnostics`) — every
-    // *other* request type (hover/completion/definition/etc.) is explicitly
-    // guarded server-side to no-op for `.idp` (`backend.rs::is_idp`), since
-    // those are already handled correctly client-side (see idpSchema.ts).
+    // A `config.idp` is the server's but for the languages the CLI can
+    // generate (`LanguagesCompletionProvider`).
     documentSelector: [
       { scheme: 'file', language: 'comline' },
       { scheme: 'file', language: 'comline-package' },
@@ -871,106 +853,36 @@ async function runCliTask(
   });
 }
 
+/** The targets the configured CLI can generate, where `code_generation.languages`
+ * names one. The rest of a `config.idp` is the language server's. */
 class LanguagesCompletionProvider {
   async provideCompletionItems(doc: TextDocument, pos: Position): Promise<CompletionItem[]> {
-    const clean = stripNonCode(doc.getText());
+    const text = doc.getText();
     const offset = doc.offsetAt(pos);
-    const path = keyPathAt(clean, offset);
-    const resolved = resolveSchemaAtPath(path);
-    if (!resolved) {
+    if (!inLanguages(text, offset)) {
       return [];
     }
 
-    const [start, end] = tokenRangeAround(doc.getText(), offset);
-    const range = new Range(doc.positionAt(start), doc.positionAt(end));
-
-    if ('isRegistry' in resolved) {
-      await ensureTargetsLoaded();
-      if (targetsState.status !== 'ready') {
-        return [];
-      }
-      return [...targetsState.targets.values()].map((t) => {
-        const label = `${t.name}#${t.version}`;
-        const item = new CompletionItem(label, CompletionItemKind.EnumMember);
-        item.insertText = label; // the whole opaque token — the grammar never splits it
-        item.range = range;
-        item.detail = t.versions || 'comline generation target';
-        item.documentation = new MarkdownString(
-          'Its generator is installed (`comline component list`). The version is a minimum: any later ' +
-            'one the generator handles works too. Write `{}` for the value — no options here; ' +
-            'per-target config lives in `comline.toml`.'
-        );
-        return item;
-      });
+    await ensureTargetsLoaded();
+    if (targetsState.status !== 'ready') {
+      return [];
     }
 
-    return resolved.fields.map((field) => {
-      const item = new CompletionItem(field.key, CompletionItemKind.Field);
-      item.insertText = field.key;
+    const [start, end] = tokenRangeAround(text, offset);
+    const range = new Range(doc.positionAt(start), doc.positionAt(end));
+    return [...targetsState.targets.values()].map((t) => {
+      const label = `${t.name}#${t.version}`;
+      const item = new CompletionItem(label, CompletionItemKind.EnumMember);
+      item.insertText = label; // the whole opaque token — the grammar never splits it
       item.range = range;
-      item.detail = `${idpValueKindLabel(field.value)}${field.required ? ' (required)' : ''}`;
-      item.documentation = new MarkdownString(field.description);
+      item.detail = t.versions || 'comline generation target';
+      item.documentation = new MarkdownString(
+        'Its generator is installed (`comline component list`). The version is a minimum: any later ' +
+          'one the generator handles works too. Write `{}` for the value — no options here; ' +
+          'per-target config lives in `comline.toml`.'
+      );
       return item;
     });
-  }
-}
-
-/** One `key: type  // summary` line per field, column-aligned, as plain text
- * meant for a `comline-package`-tagged code block — real tokens (identifiers,
- * `//` comments) the grammar actually colors, not markdown bold/backticks. */
-function renderFieldsBlock(fields: IdpFieldSchema[]): string {
-  const lines = fields.map((f) => ({
-    keyType: `${f.key}: ${idpValueKindLabel(f.value)}`,
-    summary: f.required ? `required. ${f.summary}` : f.summary,
-  }));
-  const width = Math.max(...lines.map((l) => l.keyType.length));
-  return lines.map((l) => `${l.keyType.padEnd(width)}  // ${l.summary}`).join('\n');
-}
-
-/** `key: type` colored via the `comline-package` grammar (a real fenced code
- * block, not markdown bold/backticks — those never get syntax tokenization),
- * a separator, the full description, then (for a `dictionary`/`map` field) a
- * "Fields" section — another colored block, one short `summary` per line
- * rather than each sub-field's full `description`, which reads better in a
- * packed list; hovering that sub-field directly shows its full description. */
-function renderFieldHover(field: IdpFieldSchema): MarkdownString {
-  const md = new MarkdownString();
-  md.appendCodeblock(`${field.key}: ${idpValueKindLabel(field.value)}`, 'comline-package');
-  md.appendMarkdown('---\n\n');
-  md.appendMarkdown(`${field.description}\n`);
-
-  const fields = dictionaryFieldsOf(field.value);
-  const entry = mapEntryOf(field.value);
-  const entryFields = entry ? dictionaryFieldsOf(entry.value) : undefined;
-  if (fields && fields.length > 0) {
-    md.appendMarkdown('\n---\n\n#### Fields\n\n');
-    md.appendCodeblock(renderFieldsBlock(fields), 'comline-package');
-  } else if (entry && entryFields && entryFields.length > 0) {
-    md.appendMarkdown(`\n---\n\n#### Each entry (${entry.key})\n\n`);
-    md.appendMarkdown(`${entry.description}\n\n`);
-    md.appendCodeblock(renderFieldsBlock(entryFields), 'comline-package');
-  }
-
-  return md;
-}
-
-class LanguagesHoverProvider {
-  provideHover(doc: TextDocument, pos: Position): Hover | undefined {
-    const text = doc.getText();
-    const clean = stripNonCode(text);
-    const offset = doc.offsetAt(pos);
-    const [start, end] = tokenRangeAround(text, offset);
-    if (start === end) {
-      return undefined;
-    }
-    const word = text.slice(start, end);
-    const range = new Range(doc.positionAt(start), doc.positionAt(end));
-    const path = keyPathAt(clean, offset);
-
-    // A code_generation.languages entry (`name#version`) is the language
-    // server's hover: what its generator supports at that version.
-    const field = resolveFieldByPathAndWord(path, word);
-    return field ? new Hover(renderFieldHover(field), range) : undefined;
   }
 }
 

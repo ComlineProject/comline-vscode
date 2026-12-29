@@ -16,9 +16,6 @@
   "comline": {
     "languageServer": {
       "rev": "4a4f52dce1b4cbe6fad4d08ff47b81d1fef2d6c3"
-    },
-    "idpSchema": {
-      "rev": "cdc216989edeca90938ae4a02983d1f6547227bc"
     }
   },
   "categories": [
@@ -297,7 +294,7 @@
     "bundle:production": "node scripts/bundle.mjs --production --report",
     "watch": "tsc -watch -p ./",
     "pretest": "yarn compile",
-    "test": "node --test out/resolve.test.js out/coreRev.test.js out/idpSchema.test.js out/subject.test.js",
+    "test": "node --test out/resolve.test.js out/coreRev.test.js out/idpText.test.js out/subject.test.js",
     "lint": "eslint src",
     "package": "bash scripts/package.sh",
     "link-binary": "bash scripts/link-binary.sh",

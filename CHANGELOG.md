@@ -34,13 +34,15 @@ All notable changes to the "comline-vscode" extension will be documented in this
   (the envelope rename, core#341), and `specification_version` is
   described as the edition. Completion marks a key a dictionary needs as
   required. Dependency `group` follows core#284.
-- The `.idp` schema is generated, not written: core keeps a table of every key its
-  reader takes (held to the reader by core's tests) and commits it as
-  `schemas/config-idp.json`; `src/idpSchema.generated.json` is that file at the
-  core commit `comline.idpSchema.rev` pins, refreshed by
-  `node scripts/sync-idp-schema.mjs --write`. CI fails when the committed copy
-  differs from the pin, so the schema can't drift from core again, and warns
-  when core's schema has moved past the pin.
+- `.idp` completion and hover come from the language server, which asks core
+  what goes where the cursor is. The extension's own copy of the keys is gone,
+  so a new key works once the server knows it. New with it: values complete as
+  well as keys (editions, wire formats and envelopes, address schemes, and the
+  registries std names, like `std::publish::MAINSTREAM_REGISTRY`), and
+  go-to-definition works on what std declares. The extension still completes
+  `code_generation.languages`, from the CLI. Needs a language server that serves
+  them (language-server#223): with an older one, only `connections` and
+  `settings` have any.
 - The package status bar item's tooltip says which language server and CLI
   are in use: each one's version with its `comline-core` commit, and its path
   with how it was found (bundled, PATH, custom path, or on the host). The CLI's
