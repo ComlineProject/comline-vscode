@@ -89,6 +89,11 @@ All notable changes to the "comline-vscode" extension will be documented in this
   apart; `{{` and `}}` as escapes.
 
 ### Changed
+- The bundled language server moves on to `9613623`, which answers for the keys
+  and values of a `config.idp` (above). New errors, as in core: an annotation
+  that is unknown or misplaced (language-server#220), and a format, envelope or
+  handshake whose vectors file can't prove its profile (language-server#221).
+  Above a declaration, completion offers only the annotations that go on it.
 - The bundled language server moves on to `4a4f52d`. In a `format.idf` that
   `extends` another, `colons = after` and `annotations = spaced` now undo what
   the extended one sets. They did nothing there, as both are the default
