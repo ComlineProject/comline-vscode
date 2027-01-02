@@ -304,12 +304,15 @@
     "@stylistic/eslint-plugin": "^6.0.0",
     "@types/node": "^18.0.0",
     "@types/vscode": "^1.75.0",
-    "@typescript-eslint/eslint-plugin": "^8.72.2",
-    "@typescript-eslint/parser": "^8.72.2",
+    "@typescript-eslint/eslint-plugin": "^8.79.0",
+    "@typescript-eslint/parser": "^8.79.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "0.28.2",
     "eslint": "^10.15.0",
     "typescript": "^5.0.0"
+  },
+  "resolutions": {
+    "@vscode/vsce/minimatch": "^11.0.33"
   },
   "dependencies": {
     "smol-toml": "^1.9.1",
