@@ -28,8 +28,8 @@ All notable changes to the "comline-vscode" extension will be documented in this
   `id`, `wire.handshake` (the name, and the dictionary form with
   `comline.handshake@2`'s `scope`, `newer_consumer`, `same_version_differs` and
   `exchange`, each with its values and its default first), `settings`,
-  `unverified`, `wire.declares` (with `kind`, `profile` and the per-language
-  `map`) and a dependency's `accept_unverified`. `wire` lists the formats and
+  `waives`, `wire.declares` (with `kind`, `profile` and the per-language
+  `map`) and a dependency's `accept_waivers`. `wire` lists the formats and
   envelopes core declares and names `comline.call@3` as the default envelope
   (the envelope rename, core#341), and `specification_version` is
   described as the edition. Completion marks a key a dictionary needs as
@@ -89,6 +89,11 @@ All notable changes to the "comline-vscode" extension will be documented in this
   apart; `{{` and `}}` as escapes.
 
 ### Changed
+- The bundled language server moves on to `01ab5d0`, where `@unverified` is
+  `@waives`, as in core (core#370). In a `config.idp`, `unverified` is `waives`, a
+  dependency's `accept_unverified` is `accept_waivers`, and the
+  `annotations.unverified` settings are `annotations.waives`. The old names are
+  errors. The CLI has the same names from cli#280 on.
 - The bundled language server moves on to `9613623`, which answers for the keys
   and values of a `config.idp` (above). New errors, as in core: an annotation
   that is unknown or misplaced (language-server#220), and a format, envelope or
