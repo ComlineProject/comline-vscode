@@ -126,7 +126,8 @@ Publishing to Open VSX needs a token the repository doesn't have yet:
 2. Create an access token (Settings → Access Tokens).
 3. Claim the `comline` namespace (it matches `publisher` in `package.json`):
    ```bash
-   npx ovsx create-namespace comline -p <token>
+   npm ci --ignore-scripts --prefix .github/ovsx
+   .github/ovsx/node_modules/.bin/ovsx create-namespace comline -p <token>
    ```
 4. Add the token as a repository secret named `OVSX_PAT` (Settings → Secrets
    and variables → Actions).
